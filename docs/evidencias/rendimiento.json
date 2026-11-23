@@ -7,19 +7,19 @@
   "detalle_errores": [],
   "ingesta": {
     "n": 4000,
-    "media_ms": 39.4,
-    "p50_ms": 6.8,
-    "p95_ms": 190.4,
-    "p99_ms": 268.2,
-    "max_ms": 461.5
+    "media_ms": 42.1,
+    "p50_ms": 7.2,
+    "p95_ms": 193.3,
+    "p99_ms": 290.8,
+    "max_ms": 494.0
   },
   "dashboard": {
     "n": 400,
-    "media_ms": 70.4,
-    "p50_ms": 71.8,
-    "p95_ms": 99.8,
-    "p99_ms": 115.0,
-    "max_ms": 119.8
+    "media_ms": 74.8,
+    "p50_ms": 75.6,
+    "p95_ms": 105.0,
+    "p99_ms": 121.8,
+    "max_ms": 124.3
   },
   "cumple": true
 }
