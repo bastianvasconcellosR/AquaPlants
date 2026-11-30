@@ -133,3 +133,29 @@ class Base(unittest.TestCase):
         q = "?limite=500" + (f"&estado={urllib.parse.quote(estado)}" if estado else "")
         st, js = self.api("GET", "/alertas" + q, token=self.token("admin"))
         return [a for a in js if a["dispositivo"] == env["codigo"]]
+
+
+def consulta_bd(sql, params=(), esquema=False):
+    """Consulta directa a la base de las pruebas: SQLite (archivo temporal) o PostgreSQL (TEST_DATABASE_URL).
+    Con esquema=True devuelve los nombres de las tablas existentes."""
+    url = os.getenv("TEST_DATABASE_URL")
+    if url:
+        import psycopg2
+        con = psycopg2.connect(url)
+        try:
+            with con.cursor() as cur:
+                if esquema:
+                    cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
+                else:
+                    cur.execute(sql.replace("?", "%s"), params)
+                return cur.fetchall()
+        finally:
+            con.close()
+    import sqlite3
+    con = sqlite3.connect(Base.srv.dir + "/t.db")
+    try:
+        if esquema:
+            return con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        return con.execute(sql, params).fetchall()
+    finally:
+        con.close()
