@@ -1,14 +1,13 @@
 """Pruebas de seguridad (PS): autenticación, autorización por rol, inyección, cabeceras y abuso."""
 import base64
 import json
-import sqlite3
 import urllib.parse
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
 
-from tests.base import ADMIN_PASS, JWT_SECRET, Base, Servidor, caso, http
+from tests.base import ADMIN_PASS, JWT_SECRET, Base, Servidor, caso, consulta_bd, http
 
 PROTEGIDOS = [("GET", "/dashboard/estado"), ("GET", "/alertas"), ("GET", "/historico?id_sensor=1"), ("GET", "/bitacora"),
               ("GET", "/usuarios"), ("GET", "/sistemas"), ("GET", "/cultivos"), ("GET", "/dispositivos"), ("GET", "/sensores"),
@@ -103,10 +102,8 @@ class Seguridad(Base):
         t = self.token("admin"); e = self.entorno()
         _, us = self.api("GET", "/usuarios", token=t); _, ds = self.api("GET", "/dispositivos", token=t)
         fuga = [k for r in us + ds for k in r if "hash" in k or "clave" in k or "key" in k]
-        bd = sqlite3.connect(Base.srv.dir + "/t.db")
-        hashes = [r[0] for r in bd.execute("SELECT hash_clave FROM usuario")]
-        keys = [r[0] for r in bd.execute("SELECT hash_api_key FROM dispositivo WHERE codigo = ?", (e["codigo"],))]
-        bd.close()
+        hashes = [r[0] for r in consulta_bd("SELECT hash_clave FROM usuario")]
+        keys = [r[0] for r in consulta_bd("SELECT hash_api_key FROM dispositivo WHERE codigo = ?", (e["codigo"],))]
         caso("PS-08", "CU06", "Contraseñas y API Keys no se almacenan ni se devuelven en claro",
              "la API no devuelve campos hash/clave/key; BD con hash de contraseñas y SHA-256 de la API Key (no la clave)",
              f"campos filtrados={fuga}; ejemplo hash={hashes[0][:14]}…; hash key len={len(keys[0])}",
@@ -152,8 +149,6 @@ class Seguridad(Base):
 
     def test_ps14_tabla_usuario_intacta(self):
         # Verifica en la base real que las pruebas de inyección no alteraron el esquema.
-        bd = sqlite3.connect(Base.srv.dir + "/t.db")
-        tablas = {r[0] for r in bd.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        bd.close()
+        tablas = {r[0] for r in consulta_bd("", esquema=True)}
         req = {"usuario", "alerta", "medicion", "evento_bitacora", "dispositivo", "sensor", "umbral", "rol", "sistema", "cultivo", "respaldo"}
         caso("PS-14", "—", "Esquema íntegro tras las pruebas de inyección SQL", "las 11 tablas existen", f"faltan={req - tablas}", req <= tablas)
