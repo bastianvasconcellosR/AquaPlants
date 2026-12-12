@@ -59,6 +59,23 @@ class CultivoIn(Base):
     id_encargado: Optional[int] = None
 
 
+class PosicionIn(Base):
+    latitud: float = Field(ge=-90, le=90)
+    longitud: float = Field(ge=-180, le=180)
+
+
+class SensorExternoIn(Base):
+    variable: str
+    puerto: Optional[int] = Field(default=None, ge=1, le=config.MAX_SENSORES_EXTERNOS)
+
+    @field_validator("variable")
+    @classmethod
+    def _var(cls, v):
+        if v not in VARIABLES or v in config.VARIABLES_BASE:
+            raise ValueError(f"variable no permitida como sensor externo; use una de {[x for x in VARIABLES if x not in config.VARIABLES_BASE]}")
+        return v
+
+
 class AsignacionIn(Base):
     id_encargado: Optional[int] = None
 
@@ -75,6 +92,14 @@ class DispositivoIn(Base):
     tipo: Optional[str] = Field(default="controlador", max_length=40)
     activo: bool = True
     variables: Optional[List[str]] = None  # al crear: sensores a registrar
+    latitud: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitud: Optional[float] = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def _gps(self):
+        if (self.latitud is None) != (self.longitud is None):
+            raise ValueError("latitud y longitud deben informarse juntas")
+        return self
 
     @field_validator("variables")
     @classmethod

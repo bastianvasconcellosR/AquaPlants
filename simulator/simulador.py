@@ -22,6 +22,7 @@ import math
 import random
 import time
 import urllib.error
+import zlib
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -30,7 +31,11 @@ PERFIL = {  # variable: (centro, amplitud de oscilación normal, dispositivo)
     "AB-001": {"ph": (6.15, 0.25), "temperatura_agua": (22.0, 1.2), "caudal": (2.7, 0.4)},
     "AB-002": {"conductividad_ec": (1.75, 0.2), "humedad_ambiente": (62.0, 6.0)},
 }
-PERFIL_GENERICO = {**PERFIL["AB-001"], **PERFIL["AB-002"]}  # dispositivos creados por el usuario: las 5 variables
+PERFIL_GENERICO = {**PERFIL["AB-001"], **PERFIL["AB-002"],   # dispositivos creados por el usuario: se envía cada variable que tenga registrada
+                   "nivel_liquido": (45.0, 4.0), "temperatura_ambiente": (24.0, 2.0),
+                   "nitrogeno_agua": (120.0, 15.0), "oxigeno_disuelto": (8.0, 0.8)}
+POSICIONES = {"AB-001": (-33.4372, -70.6506), "AB-002": (-33.4489, -70.6693), "AB-003": (-33.6830, -71.2150),
+              "AB-004": (-33.6842, -71.2139), "AB-005": (-33.4489, -70.6693)}   # GPS fijo de cada AquaBrain de la demostración
 ESCENARIOS = {
     "normal": {},
     "ph_alto": {"ph": 7.9},
@@ -43,16 +48,25 @@ ESCENARIOS = {
 }
 # Valores fuera de rango (por debajo o por encima de los umbrales de demostración) para las anomalías aleatorias
 FUERA = {"ph": (5.0, 7.7), "temperatura_agua": (15.0, 29.5), "caudal": (0.2, 6.0),
-         "conductividad_ec": (0.5, 3.0), "humedad_ambiente": (30.0, 92.0)}
+         "conductividad_ec": (0.5, 3.0), "humedad_ambiente": (30.0, 92.0),
+         "nivel_liquido": (5.0, 95.0), "temperatura_ambiente": (5.0, 38.0), "nitrogeno_agua": (20.0, 260.0), "oxigeno_disuelto": (2.5, 14.0)}
+
+
+def posicion(cod):
+    """Posición GPS del dispositivo: la de la demostración o, para uno nuevo, un punto fijo cercano a Santiago."""
+    if cod in POSICIONES:
+        return POSICIONES[cod]
+    h = zlib.crc32(cod.encode())
+    return round(-33.45 + ((h % 2000) - 1000) / 20000, 5), round(-70.66 + (((h >> 11) % 2000) - 1000) / 20000, 5)
 
 
 def iso(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def enviar(url, clave, ruta, cuerpo, timeout=30):
+def enviar(url, clave, ruta, cuerpo, timeout=30, metodo="POST"):
     """Devuelve (estado HTTP, cuerpo). Estado 0 = sin respuesta (red caída, timeout): el dispositivo conserva la lectura y reintenta."""
-    req = urllib.request.Request(url + "/api/v1" + ruta, data=json.dumps(cuerpo).encode(), method="POST",
+    req = urllib.request.Request(url + "/api/v1" + ruta, data=json.dumps(cuerpo).encode(), method=metodo,
                                  headers={"Content-Type": "application/json", "X-API-Key": clave})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -155,6 +169,7 @@ def main():
     ignoradas = set()   # (dispositivo, variable) que la API informó como no registradas: no se vuelven a enviar
     anomalia = {}       # (dispositivo, variable) -> [ciclos restantes, valor fuera de rango]
     conocidos = set()   # dispositivos cuyas variables ya se validaron con un primer envío individual
+    posicionados = set()   # dispositivos que ya informaron su posición GPS
     url = a.url
 
     def ciclo(cod, clave, i, ahora, sin_red, cortados):
@@ -177,6 +192,12 @@ def main():
             buffer[cod].append({"variable": var, "valor": valor, "marca_tiempo": iso(ahora)})
         pend = buffer[cod]
         corte_manual = bool(cortados) and ("*" in cortados or cod.upper() in cortados)
+        if not (sin_red or corte_manual) and (cod not in posicionados or i % 30 == 0):   # el GPS informa su ubicación al conectarse y cada tanto
+            lat, lon = posicion(cod)
+            st, _r = enviar(url, clave, "/posicion", {"latitud": lat, "longitud": lon}, metodo="PUT")
+            if st == 200:
+                posicionados.add(cod)
+                out.append(f"[{iso(ahora)}] {cod}: posición GPS informada ({lat}, {lon})")
         if sin_red or corte_manual:
             out.append(f"[{iso(ahora)}] {cod}: SIN RED – {len(pend)} lecturas en búfer local")
             return out
@@ -222,6 +243,8 @@ def main():
     with ThreadPoolExecutor(max_workers=max(1, len(claves))) as pool:
         while a.ciclos == 0 or i < a.ciclos:
             i += 1
+            if i % 20 == 0:   # se vuelven a aprender los sensores: puede haberse conectado o quitado uno externo
+                conocidos.clear(); ignoradas.clear()
             t0 = time.time()
             # el escenario "corte" deja sin red --ciclos-corte ciclos (desde el 2.º) y luego reconecta
             sin_red = a.escenario == "corte" and 2 <= i <= 1 + a.ciclos_corte

@@ -106,7 +106,8 @@ def health(request):
     try:
         with db.connect() as c:
             c.one("SELECT 1 AS ok")
-        return ok({"estado": "ok", "base_de_datos": "ok", "hora": db.to_iso(db.utcnow())})
+        return ok({"estado": "ok", "base_de_datos": "ok", "hora": db.to_iso(db.utcnow()),
+                   "version": config.VERSION, "elaborado_por": config.AUTOR, "institucion": config.INSTITUCION})
     except Exception:
         return error(503, "Base de datos no disponible")
 
@@ -400,7 +401,9 @@ def disp_crear(request):
         if c.one("SELECT id FROM dispositivo WHERE codigo = ?", (d.codigo,)):
             return error(409, "Ya existe un dispositivo con ese código")
         did = c.insert("dispositivo", {"id_sistema": d.id_sistema, "codigo": d.codigo, "nombre": d.nombre,
-                                       "tipo": d.tipo, "hash_api_key": "pendiente", "activo": d.activo})
+                                       "tipo": d.tipo, "hash_api_key": "pendiente", "activo": d.activo,
+                                       "latitud": d.latitud, "longitud": d.longitud,
+                                       "posicion_actualizada": db.to_iso(db.utcnow()) if d.latitud is not None else None})
         key = security.generar_api_key(did)
         c.update("dispositivo", {"hash_api_key": security.hash_api_key(key)}, "id = ?", (did,))
         for v in d.variables or []:
@@ -420,10 +423,80 @@ def disp_editar(request):
             return error(404, "No encontrado")
         if c.one("SELECT id FROM dispositivo WHERE codigo = ? AND id <> ?", (d.codigo, i)):
             return error(409, "Ya existe un dispositivo con ese código")
-        c.update("dispositivo", {"id_sistema": d.id_sistema, "codigo": d.codigo, "nombre": d.nombre,
-                                 "tipo": d.tipo, "activo": d.activo}, "id = ?", (i,))
+        cambios = {"id_sistema": d.id_sistema, "codigo": d.codigo, "nombre": d.nombre, "tipo": d.tipo, "activo": d.activo}
+        if "latitud" in d.model_fields_set or "longitud" in d.model_fields_set:  # si no vienen, se conserva la posición
+            cambios.update({"latitud": d.latitud, "longitud": d.longitud,
+                            "posicion_actualizada": db.to_iso(db.utcnow()) if d.latitud is not None else None})
+        c.update("dispositivo", cambios, "id = ?", (i,))
         services.auditar(c, request.state.usuario, "dispositivo_editado", f"id={i}")
     return ok({"id": i})
+
+
+@ruta("/dispositivos/{id:int}/sensores", "GET", ADMIN, SUP)
+def sensores_de(request):
+    i = request.path_params["id"]
+    with db.connect() as c:
+        if not _existe(c, "dispositivo", i):
+            return error(404, "No encontrado")
+        filas = c.all("SELECT id, variable, unidad, activo, puerto FROM sensor WHERE id_dispositivo = ? ORDER BY id", (i,))
+    return ok([{**_limpiar(f), "origen": "base" if f["variable"] in config.VARIABLES_BASE else "externo",
+                "nombre": config.NOMBRES.get(f["variable"], f["variable"])} for f in filas])
+
+
+@ruta("/dispositivos/{id:int}/sensores", "POST", ADMIN, SUP)
+@manejar
+def sensor_externo_agregar(request):
+    """Conecta un sensor externo en uno de los puertos jack del AquaBrain (máximo 6 activos)."""
+    i = request.path_params["id"]
+    d = cuerpo(request, schemas.SensorExternoIn)
+    with db.connect() as c:
+        disp = c.one("SELECT codigo FROM dispositivo WHERE id = ?", (i,))
+        if not disp:
+            return error(404, "No encontrado")
+        ext = c.all("SELECT id, variable, puerto, activo FROM sensor WHERE id_dispositivo = ? AND puerto IS NOT NULL", (i,))
+        if len(ext) >= config.MAX_SENSORES_EXTERNOS:
+            return error(409, f"El AquaBrain ya tiene {config.MAX_SENSORES_EXTERNOS} sensores externos conectados")
+        usados = {e["puerto"] for e in ext}
+        puerto = d.puerto or next(n for n in range(1, config.MAX_SENSORES_EXTERNOS + 1) if n not in usados)
+        if puerto in usados:
+            return error(409, f"El puerto jack {puerto} ya está ocupado")
+        previo = c.one("SELECT id, activo FROM sensor WHERE id_dispositivo = ? AND variable = ?", (i, d.variable))
+        if previo and previo["activo"]:
+            return error(409, "El dispositivo ya tiene un sensor activo para esa variable")
+        if previo:  # se reconecta un sensor retirado antes: conserva su historial de mediciones
+            c.update("sensor", {"activo": True, "puerto": puerto}, "id = ?", (previo["id"],))
+            sid = previo["id"]
+        else:
+            sid = c.insert("sensor", {"id_dispositivo": i, "variable": d.variable, "unidad": config.UNIDADES[d.variable],
+                                      "activo": True, "puerto": puerto})
+        services.auditar(c, request.state.usuario, "sensor_externo_agregado", f"dispositivo={disp['codigo']} variable={d.variable} puerto={puerto}")
+    return ok({"id": sid, "variable": d.variable, "puerto": puerto}, 201)
+
+
+@ruta("/dispositivos/{id:int}/sensores/{sid:int}", "DELETE", ADMIN, SUP)
+def sensor_externo_quitar(request):
+    i, sid = request.path_params["id"], request.path_params["sid"]
+    with db.connect() as c:
+        s = c.one("SELECT s.id, s.variable, s.puerto, d.codigo FROM sensor s JOIN dispositivo d ON d.id = s.id_dispositivo "
+                  "WHERE s.id = ? AND s.id_dispositivo = ?", (sid, i))
+        if not s:
+            return error(404, "No encontrado")
+        if s["variable"] in config.VARIABLES_BASE:
+            return error(409, "Los sensores de la placa (nivel, temperatura y humedad ambiente) no se pueden quitar")
+        c.update("sensor", {"activo": False, "puerto": None}, "id = ?", (sid,))  # se desactiva: el historial se conserva
+        services.auditar(c, request.state.usuario, "sensor_externo_quitado", f"dispositivo={s['codigo']} variable={s['variable']} puerto={s['puerto']}")
+    return ok({"id": sid, "activo": False})
+
+
+@ruta("/posicion", "PUT", dispositivo=True)
+@manejar
+def posicion_reportar(request):
+    """El GPS del AquaBrain informa su ubicación."""
+    p = cuerpo(request, schemas.PosicionIn)
+    with db.connect() as c:
+        c.update("dispositivo", {"latitud": p.latitud, "longitud": p.longitud,
+                                 "posicion_actualizada": db.to_iso(db.utcnow())}, "id = ?", (request.state.dispositivo["id"],))
+    return ok({"latitud": p.latitud, "longitud": p.longitud})
 
 
 @ruta("/dispositivos/{id:int}", "DELETE", ADMIN)
@@ -531,8 +604,9 @@ def alertas_listar(request):
     except ValueError:
         return error(422, "limite debe ser un entero")
     sql = """SELECT a.id, a.tipo, a.severidad, a.mensaje, a.valor, a.estado, a.causa, a.creada_en, a.actualizada_en,
-                    d.codigo AS dispositivo, d.id_sistema, s.variable
-             FROM alerta a JOIN dispositivo d ON d.id = a.id_dispositivo LEFT JOIN sensor s ON s.id = a.id_sensor"""
+                    d.codigo AS dispositivo, d.id_sistema, s.variable, ug.nombre AS gestionada_por
+             FROM alerta a JOIN dispositivo d ON d.id = a.id_dispositivo LEFT JOIN sensor s ON s.id = a.id_sensor
+             LEFT JOIN usuario ug ON ug.id = a.id_usuario"""
     params = []
     if estado:
         sql += " WHERE a.estado = ?"
@@ -662,8 +736,9 @@ def informe_gestion(request):
             "LEFT JOIN medicion m ON m.id_sensor = se.id AND m.marca_tiempo >= ? AND m.marca_tiempo <= ? "
             "WHERE d.activo = ? GROUP BY d.codigo ORDER BY d.codigo", (desde, hasta, True))
         alertas = c.all(
-            "SELECT a.id, a.tipo, a.severidad, a.mensaje, a.estado, a.causa, a.creada_en, a.actualizada_en, d.codigo AS dispositivo "
-            "FROM alerta a JOIN dispositivo d ON d.id = a.id_dispositivo WHERE a.creada_en >= ? AND a.creada_en <= ? "
+            "SELECT a.id, a.tipo, a.severidad, a.mensaje, a.estado, a.causa, a.creada_en, a.actualizada_en, d.codigo AS dispositivo, "
+            "ug.nombre AS gestionada_por FROM alerta a JOIN dispositivo d ON d.id = a.id_dispositivo "
+            "LEFT JOIN usuario ug ON ug.id = a.id_usuario WHERE a.creada_en >= ? AND a.creada_en <= ? "
             "ORDER BY a.creada_en DESC, a.id DESC", (desde, hasta))
         abiertas = c.one("SELECT COUNT(*) AS n FROM alerta WHERE estado <> 'Resuelta'")["n"]
         eventos = c.one("SELECT COUNT(*) AS n FROM evento_bitacora WHERE categoria = 'agricola' AND creado_en >= ? AND creado_en <= ?", (desde, hasta))["n"]

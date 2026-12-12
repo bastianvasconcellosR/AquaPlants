@@ -47,7 +47,7 @@ const api = async (m, r, b, h = {}) => {
     // PM-02
     await p.fill('#l-clave', ENC[1]); await p.click('#form-login button'); await p.waitForSelector('#nav button');
     let nav = await p.$$eval('#nav button', e => e.map(x => x.textContent));
-    registrar('PM-02', 'Login correcto del Encargado: menú acorde al rol (sin Administración)', 've Estado, Alertas, Históricos, Cultivos, Bitácora; no ve Administración ni Informe', nav.join(', '), nav.length === 5 && nav.includes('Cultivos') && !nav.includes('Administración'));
+    registrar('PM-02', 'Login correcto del Encargado: menú acorde al rol (sin Administración)', 've Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora y Acerca de; no ve Administración ni Informe', nav.join(', '), nav.length === 7 && nav.includes('Mapa') && nav.includes('Acerca de') && !nav.includes('Administración'));
     // PM-03: flujo completo medición → API → dashboard
     await api('POST', '/mediciones', { variable: 'ph', valor: 6.2 }, { 'X-API-Key': key });
     await api('POST', '/mediciones', { variable: 'temperatura_agua', valor: 22.5 }, { 'X-API-Key': key });
@@ -126,6 +126,16 @@ const api = async (m, r, b, h = {}) => {
     const rg = (await p.textContent('#gestion')).replace(/\s+/g, ' '); const evRg = await shot('pm-16-resumen-gestion');
     await p.click('#ver-informe'); await p.waitForSelector('#i-body h2'); const alInf = /Informe de gestión/.test(await p.textContent('#contenido h1'));
     registrar('PM-16', 'El Estado actual muestra un resumen de gestión (Administrador/Supervisor) con enlace al informe completo', 'aparece el resumen de 24 h y el botón lleva al informe', rg.slice(0, 100), /Resumen de gestión/.test(rg) && /Mediciones recibidas/.test(rg) && alInf, evRg);
+    // PM-17 mapa GPS, pie con versión y autoría, Acerca de y sensores externos
+    await api('PUT', '/posicion', { latitud: -33.4489, longitud: -70.6693 }, { 'X-API-Key': key });
+    await p.click('button[data-v=mapa]'); await p.waitForSelector('#mapa .leaflet-container, #mapa.leaflet-container', { timeout: 15000 }); await p.waitForSelector('#m-lista table'); await p.waitForTimeout(600);
+    const mp = (await p.textContent('#m-lista')).replace(/\s+/g, ' '); const marcas = await p.$$eval('#mapa path.leaflet-interactive', e => e.length); const pie = (await p.textContent('#pie')).replace(/\s+/g, ' ');
+    registrar('PM-17', 'Mapa con la ubicación GPS de cada AquaBrain y pie de pantalla con versión y autoría', 'el mapa muestra un marcador por dispositivo con posición, la tabla lista las coordenadas y el pie dice versión y «Elaborado por»', `marcadores=${marcas}; ${mp.slice(0, 70)}; pie: ${pie.slice(0, 80)}`,
+      marcas >= 1 && /-33\.44890/.test(mp) && /versión/.test(pie) && /Elaborado por/.test(pie), await shot('pm-17-mapa-gps'));
+    await p.click('button[data-v=dispositivos]'); await p.waitForSelector('#d-body section'); const dv = (await p.textContent('#d-body')).replace(/\s+/g, ' ');
+    registrar('PM-18', 'Administrador y Supervisor gestionan los sensores externos (hasta 6 por puertos jack) de cada dispositivo', 'cada AquaBrain muestra sensores de la placa y externos con su puerto, y permite agregar o quitar', dv.slice(0, 110), /Sensores de la placa/.test(dv) && /Sensores externos \(\d de 6\)/.test(dv), await shot('pm-18-dispositivos'));
+    await p.click('button[data-v=acerca]'); await p.waitForSelector('.acerca dl'); const ac = (await p.textContent('.acerca')).replace(/\s+/g, ' ');
+    registrar('PM-19', 'Sección «Acerca de» con versión y equipo desarrollador', 'muestra aplicación, versión, elaborado por e institución', ac.slice(0, 110), /Versión/.test(ac) && /Elaborado por/.test(ac) && /INACAP/.test(ac), await shot('pm-19-acerca-de'));
     // PM-14 teclado / accesibilidad básica
     await p.goto(URL); await p.evaluate(() => sessionStorage.clear()); await p.reload(); await p.waitForSelector('#form-login');
     await p.keyboard.press('Tab'); const foco1 = await p.evaluate(() => document.activeElement.id); await p.keyboard.press('Tab'); const foco2 = await p.evaluate(() => document.activeElement.id);

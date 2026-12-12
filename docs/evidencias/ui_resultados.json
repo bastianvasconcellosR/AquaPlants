@@ -10,8 +10,8 @@
   {
     "id": "PM-02",
     "descripcion": "Login correcto del Encargado: menú acorde al rol (sin Administración)",
-    "esperado": "ve Estado, Alertas, Históricos, Cultivos, Bitácora; no ve Administración ni Informe",
-    "obtenido": "Estado actual, Alertas, Históricos, Cultivos, Bitácora",
+    "esperado": "ve Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora y Acerca de; no ve Administración ni Informe",
+    "obtenido": "Estado actual, Alertas, Históricos, Mapa, Cultivos, Bitácora, Acerca de",
     "estado": "Aprobado",
     "evidencia": ""
   },
@@ -43,7 +43,7 @@
     "id": "PM-06",
     "descripcion": "Histórico: gráfico dibujado con estadísticas; el Encargado no ve «Exportar CSV»",
     "esperado": "canvas con píxeles dibujados, 4 tarjetas de estadísticas y sin botón CSV",
-    "obtenido": "píxeles=175138, csv visible=false",
+    "obtenido": "píxeles=175114, csv visible=false",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-06-historico.png"
   },
@@ -59,7 +59,7 @@
     "id": "PM-08",
     "descripcion": "Pérdida de conexión del navegador con la API: aviso claro, sin pantalla en blanco",
     "esperado": "mensaje «Sin conexión con el servidor…» y/o error legible",
-    "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (26-11-26, 5:29:54 p. m.). Reintentando…",
+    "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (11-12-26, 9:11:52 p. m.). Reintentando…",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-08-sin-conexion.png"
   },
@@ -91,7 +91,7 @@
     "id": "PM-12",
     "descripcion": "Respaldo manual desde la UI",
     "esperado": "aparece una fila «manual» con estado Completo",
-    "obtenido": " 26-11-26, 5:29:58 p. m.manualrespaldo_20261126_202958.sqlite319488Completo ",
+    "obtenido": " 11-12-26, 9:11:56 p. m.manualrespaldo_20261212_001156.sqlite323584Completo ",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-12-respaldos.png"
   },
@@ -107,7 +107,7 @@
     "id": "PM-15",
     "descripcion": "Informe de gestión visible desde la interfaz (Administrador/Supervisor)",
     "esperado": "aparecen resumen ejecutivo, variables, desempeño por dispositivo y alertas",
-    "obtenido": "Período: 25-11-26, 5:30:00 p. m. a 26-11-26, 5:30:00 p. m. · Generado por Administrador el 26-11-26, 5:30:00 p",
+    "obtenido": "Período: 10-12-26, 9:11:58 p. m. a 11-12-26, 9:11:58 p. m. · Generado por Administrador el 11-12-26, 9:11:58 p",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-15-informe-gestion.png"
   },
@@ -118,6 +118,30 @@
     "obtenido": "Resumen de gestión · últimas 24 horasVer informe completo Mediciones recibidas1443Fuera de rango0.6 ",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-16-resumen-gestion.png"
+  },
+  {
+    "id": "PM-17",
+    "descripcion": "Mapa con la ubicación GPS de cada AquaBrain y pie de pantalla con versión y autoría",
+    "esperado": "el mapa muestra un marcador por dispositivo con posición, la tabla lista las coordenadas y el pie dice versión y «Elaborado por»",
+    "obtenido": "marcadores=1; DispositivoInstalaciónConexiónLatitudLongitudPosición actualizada AB-0; pie: AquaPlants · AquaBrain · versión 1.3.0 · Elaborado por Bastián Rojas (INACAP · I",
+    "estado": "Aprobado",
+    "evidencia": "docs/evidencias/pm-17-mapa-gps.png"
+  },
+  {
+    "id": "PM-18",
+    "descripcion": "Administrador y Supervisor gestionan los sensores externos (hasta 6 por puertos jack) de cada dispositivo",
+    "esperado": "cada AquaBrain muestra sensores de la placa y externos con su puerto, y permite agregar o quitar",
+    "obtenido": "AB-001 · Controlador Torre A Ubicación GPS: sin posición Sensores de la placa: ninguno registrado Sensores ext",
+    "estado": "Aprobado",
+    "evidencia": "docs/evidencias/pm-18-dispositivos.png"
+  },
+  {
+    "id": "PM-19",
+    "descripcion": "Sección «Acerca de» con versión y equipo desarrollador",
+    "esperado": "muestra aplicación, versión, elaborado por e institución",
+    "obtenido": " AplicaciónAquaPlants · panel de monitoreo AquaBrain Versión1.3.0 Elaborado porBastián Rojas InstituciónINACAP",
+    "estado": "Aprobado",
+    "evidencia": "docs/evidencias/pm-19-acerca-de.png"
   },
   {
     "id": "PM-14",

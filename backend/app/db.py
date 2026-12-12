@@ -90,7 +90,10 @@ CREATE TABLE IF NOT EXISTS dispositivo (
     tipo                 VARCHAR(40),
     hash_api_key         VARCHAR(64) NOT NULL,
     ultima_comunicacion  {ts},
-    activo               BOOLEAN NOT NULL DEFAULT TRUE
+    activo               BOOLEAN NOT NULL DEFAULT TRUE,
+    latitud              {real},
+    longitud             {real},
+    posicion_actualizada {ts}
 );
 
 CREATE TABLE IF NOT EXISTS sensor (
@@ -99,6 +102,7 @@ CREATE TABLE IF NOT EXISTS sensor (
     variable        VARCHAR(40) NOT NULL,
     unidad          VARCHAR(20) NOT NULL,
     activo          BOOLEAN NOT NULL DEFAULT TRUE,
+    puerto          INTEGER,
     CONSTRAINT uq_sensor_disp_var UNIQUE (id_dispositivo, variable)
 );
 
@@ -283,12 +287,34 @@ ROLES = ["Administrador", "Supervisor", "Encargado"]
 
 def _migrar(cur):
     """Cambios de esquema sobre bases ya creadas (CREATE TABLE IF NOT EXISTS no agrega columnas)."""
-    if config.IS_PG:
-        cur.execute("ALTER TABLE cultivo ADD COLUMN IF NOT EXISTS id_encargado INTEGER REFERENCES usuario(id) ON DELETE RESTRICT")
-    else:
-        cur.execute("PRAGMA table_info(cultivo)")
-        if "id_encargado" not in [r[1] for r in cur.fetchall()]:
-            cur.execute("ALTER TABLE cultivo ADD COLUMN id_encargado INTEGER REFERENCES usuario(id)")
+    real = "DOUBLE PRECISION" if config.IS_PG else "REAL"
+    ts = "TIMESTAMPTZ" if config.IS_PG else "TEXT"
+    nuevas = [("cultivo", "id_encargado", "INTEGER REFERENCES usuario(id)" + (" ON DELETE RESTRICT" if config.IS_PG else "")),
+              ("dispositivo", "latitud", real), ("dispositivo", "longitud", real), ("dispositivo", "posicion_actualizada", ts),
+              ("sensor", "puerto", "INTEGER")]
+    for tabla, col, tipo in nuevas:
+        if config.IS_PG:
+            cur.execute(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {col} {tipo}")
+        else:
+            cur.execute(f"PRAGMA table_info({tabla})")
+            if col not in [r[1] for r in cur.fetchall()]:
+                cur.execute(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
+    # Sensores externos ya existentes: se les asigna el siguiente puerto jack libre de su dispositivo.
+    ph = "%s" if config.IS_PG else "?"
+    marcas = ",".join([ph] * len(config.VARIABLES_BASE))
+    cur.execute(f"SELECT id, id_dispositivo FROM sensor WHERE puerto IS NULL AND variable NOT IN ({marcas}) ORDER BY id", config.VARIABLES_BASE)
+    usados = {}
+    pendientes = cur.fetchall()
+    if pendientes:
+        cur.execute("SELECT id_dispositivo, puerto FROM sensor WHERE puerto IS NOT NULL")
+        for d, pt in cur.fetchall():
+            usados.setdefault(d, set()).add(pt)
+        for sid, did in pendientes:
+            libres = [n for n in range(1, config.MAX_SENSORES_EXTERNOS + 1) if n not in usados.setdefault(did, set())]
+            if libres:
+                usados[did].add(libres[0])
+                cur.execute(f"UPDATE sensor SET puerto = {ph} WHERE id = {ph}", (libres[0], sid))
+    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_sensor_puerto ON sensor (id_dispositivo, puerto) WHERE puerto IS NOT NULL")
 
 
 def init_db():

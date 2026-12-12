@@ -4,7 +4,9 @@
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VARIABLES = { ph: 'pH', temperatura_agua: 'Temperatura del agua', caudal: 'Caudal', conductividad_ec: 'Conductividad (EC)', humedad_ambiente: 'Humedad ambiente' };
+const VARIABLES = { ph: 'pH', temperatura_agua: 'Temperatura del agua', caudal: 'Caudal', conductividad_ec: 'Conductividad (EC)', humedad_ambiente: 'Humedad ambiente', nivel_liquido: 'Nivel de líquido (ultrasonido)', temperatura_ambiente: 'Temperatura ambiente', nitrogeno_agua: 'Nitrógeno en agua', oxigeno_disuelto: 'Oxígeno disuelto' };
+const VARIABLES_BASE = ['nivel_liquido', 'temperatura_ambiente', 'humedad_ambiente'];
+const MAX_EXTERNOS = 6;
 const nombreVar = (v) => VARIABLES[v] || v;
 
 let usuario = null, vista = null, timerEstado = null, ultimoEstado = null;
@@ -83,6 +85,7 @@ function dialogoClave(key, aviso) {
 
 /* ---------- sesión ---------- */
 async function iniciar() {
+  cargarInfo();
   API.alExpirar(() => { cerrarSesion('Su sesión expiró. Inicie sesión nuevamente.'); });
   if (API.hayToken()) {
     try { usuario = await API.get('/auth/me'); entrar(); return; } catch (e) { API.setToken(null); }
@@ -106,9 +109,11 @@ $('#form-login').addEventListener('submit', async (ev) => {
 function entrar() {
   $('#vista-login').hidden = true; $('#app').hidden = false;
   $('#usuario-info').textContent = `${usuario.nombre} · ${usuario.rol}`;
-  const items = [['estado', 'Estado actual'], ['alertas', 'Alertas'], ['historico', 'Históricos'], ['cultivos', 'Cultivos'], ['bitacora', 'Bitácora']];
+  const items = [['estado', 'Estado actual'], ['alertas', 'Alertas'], ['historico', 'Históricos'], ['mapa', 'Mapa'], ['cultivos', 'Cultivos'], ['bitacora', 'Bitácora']];
+  if (['Administrador', 'Supervisor'].includes(usuario.rol)) items.push(['dispositivos', 'Dispositivos']);
   if (['Administrador', 'Supervisor'].includes(usuario.rol)) items.push(['informe', 'Informe de gestión']);
   if (usuario.rol === 'Administrador') items.push(['admin', 'Administración']);
+  items.push(['acerca', 'Acerca de']);
   $('#nav').innerHTML = items.map(([k, t]) => `<button data-v="${k}">${t}</button>`).join('');
   irA('estado');
 }
@@ -123,7 +128,87 @@ $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[
 function irA(v) {
   vista = v; clearInterval(timerEstado);
   document.querySelectorAll('#nav button').forEach(b => { b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-  ({ estado: vEstado, alertas: vAlertas, historico: vHistorico, bitacora: vBitacora, cultivos: vCultivos, informe: vInforme, admin: vAdmin })[v]();
+  ({ estado: vEstado, alertas: vAlertas, historico: vHistorico, bitacora: vBitacora, cultivos: vCultivos, mapa: vMapa, dispositivos: vDispositivos, acerca: vAcerca, informe: vInforme, admin: vAdmin })[v]();
+}
+
+/* ================= Mapa GPS ================= */
+let mapa = null;
+async function vMapa() {
+  const m = $('#contenido');
+  m.innerHTML = `<h1>Mapa de los AquaBrain</h1><p class="sub">Ubicación GPS informada por cada dispositivo. Verde: en línea · rojo: sin conexión.</p><div class="card"><div id="mapa" role="img" aria-label="Mapa con la ubicación de cada AquaBrain" style="height:420px;border-radius:8px"></div></div><div id="m-lista" class="card">${cargando()}</div>`;
+  try {
+    const ds = (await API.get('/dashboard/estado')).dispositivos;
+    const con = ds.filter(d => d.latitud !== null && d.latitud !== undefined && d.longitud !== null && d.longitud !== undefined);
+    if (mapa) { mapa.remove(); mapa = null; }
+    mapa = L.map('mapa', { scrollWheelZoom: false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; colaboradores de OpenStreetMap' }).addTo(mapa);
+    const pts = [];
+    con.forEach(d => {
+      const on = d.conexion === 'en línea', ll = [d.latitud, d.longitud]; pts.push(ll);
+      L.circleMarker(ll, { radius: 10, color: on ? '#1E7B34' : '#B3261E', fillColor: on ? '#2E7D4F' : '#B3261E', fillOpacity: .8, weight: 2 })
+        .bindPopup(`<strong>${esc(d.codigo)}</strong> · ${esc(d.nombre)}<br>${esc(d.sistema)}<br>${esc(d.conexion)}<br>${esc(d.latitud.toFixed(5))}, ${esc(d.longitud.toFixed(5))}`).addTo(mapa);
+    });
+    if (pts.length) mapa.fitBounds(pts, { padding: [40, 40], maxZoom: 15 }); else mapa.setView([-33.45, -70.66], 5);
+    $('#m-lista').innerHTML = ds.length ? `<div class="table-wrap"><table><thead><tr><th>Dispositivo</th><th>Instalación</th><th>Conexión</th><th>Latitud</th><th>Longitud</th><th>Posición actualizada</th></tr></thead><tbody>
+      ${ds.map(d => `<tr><td>${esc(d.codigo)} · ${esc(d.nombre)}</td><td>${esc(d.sistema)}</td><td>${badge(d.conexion, d.conexion === 'en línea' ? 'b-ok' : 'b-bad')}</td>
+        <td>${d.latitud === null || d.latitud === undefined ? '—' : esc(d.latitud.toFixed(5))}</td><td>${d.longitud === null || d.longitud === undefined ? '—' : esc(d.longitud.toFixed(5))}</td><td>${esc(d.posicion_actualizada ? fmtFecha(d.posicion_actualizada) : 'sin posición')}</td></tr>`).join('')}</tbody></table></div>
+      ${con.length ? '' : '<p class="hint">Ningún dispositivo ha informado su posición todavía.</p>'}` : vacio('Sin dispositivos.');
+  } catch (e) { $('#m-lista').innerHTML = errorBox(e.message); }
+}
+
+/* ================= Dispositivos y sensores externos (Administrador y Supervisor) ================= */
+async function vDispositivos() {
+  const m = $('#contenido');
+  m.innerHTML = `<h1>Dispositivos AquaBrain</h1><p class="sub">Cada AquaBrain trae sensores de nivel, temperatura y humedad ambiente, además de GPS. Puede conectar hasta ${MAX_EXTERNOS} sensores externos por los puertos jack.</p><div id="d-body">${cargando()}</div>`;
+  try {
+    const ds = (await API.get('/dispositivos')).filter(d => d.activo);
+    const sens = await Promise.all(ds.map(d => API.get(`/dispositivos/${d.id}/sensores`)));
+    $('#d-body').innerHTML = ds.length ? ds.map((d, i) => {
+      const base = sens[i].filter(s => s.origen === 'base' && s.activo), ext = sens[i].filter(s => s.origen === 'externo' && s.activo && s.puerto);
+      const usados = new Set(ext.map(s => s.puerto)), libres = Array.from({ length: MAX_EXTERNOS }, (_, k) => k + 1).filter(p => !usados.has(p));
+      const tomadas = new Set(sens[i].filter(s => s.activo).map(s => s.variable));
+      const opciones = Object.entries(VARIABLES).filter(([v]) => !VARIABLES_BASE.includes(v) && !tomadas.has(v));
+      return `<section class="card" data-did="${d.id}"><h2 style="margin-top:0">${esc(d.codigo)} · ${esc(d.nombre)}</h2>
+        <p class="hint">Ubicación GPS: ${d.latitud === null || d.latitud === undefined ? 'sin posición' : esc(d.latitud.toFixed(5)) + ', ' + esc(d.longitud.toFixed(5))}</p>
+        <p><strong>Sensores de la placa:</strong> ${base.length ? base.map(s => badge(VARIABLES[s.variable] || s.variable, 'b-ok')).join(' ') : '<span class="hint">ninguno registrado</span>'}</p>
+        <p><strong>Sensores externos (${ext.length} de ${MAX_EXTERNOS}):</strong></p>
+        ${ext.length ? `<div class="table-wrap"><table><thead><tr><th>Puerto jack</th><th>Variable</th><th>Unidad</th><th></th></tr></thead><tbody>${ext.sort((a, b) => a.puerto - b.puerto).map(s => `<tr><td>${esc(s.puerto)}</td><td>${esc(VARIABLES[s.variable] || s.variable)}</td><td>${esc(s.unidad)}</td><td><button class="btn sec sm" data-quitar="${s.id}">Quitar</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">Sin sensores externos conectados.</p>'}
+        ${libres.length && opciones.length ? `<div class="row" style="gap:8px;align-items:end;flex-wrap:wrap;margin-top:8px"><label>Variable<select data-nv>${opciones.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>
+          <label>Puerto<select data-np>${libres.map(p => `<option value="${p}">${p}</option>`).join('')}</select></label><button class="btn sm" data-agregar>Agregar sensor</button></div>` : `<p class="hint">${libres.length ? 'No quedan variables disponibles para este dispositivo.' : 'Los ' + MAX_EXTERNOS + ' puertos jack están ocupados: quite un sensor para conectar otro.'}</p>`}
+      </section>`;
+    }).join('') : vacio('Sin dispositivos activos.');
+    document.querySelectorAll('#d-body [data-agregar]').forEach(b => b.addEventListener('click', async () => {
+      const sec = b.closest('section'), id = sec.dataset.did;
+      try { await API.post(`/dispositivos/${id}/sensores`, { variable: sec.querySelector('[data-nv]').value, puerto: Number(sec.querySelector('[data-np]').value) }); toast('Sensor agregado'); vDispositivos(); }
+      catch (e) { toast(e.message, true); }
+    }));
+    document.querySelectorAll('#d-body [data-quitar]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.closest('section').dataset.did;
+      if (!confirm('¿Quitar este sensor externo? Se conservan sus mediciones anteriores.')) return;
+      try { await API.del(`/dispositivos/${id}/sensores/${b.dataset.quitar}`); toast('Sensor quitado'); vDispositivos(); } catch (e) { toast(e.message, true); }
+    }));
+  } catch (e) { $('#d-body').innerHTML = errorBox(e.message); }
+}
+
+/* ================= Versión y «Acerca de» ================= */
+let INFO = { version: '', elaborado_por: '', institucion: '' };
+async function cargarInfo() {
+  try {
+    INFO = await API.get('/health');
+    $('#pie-texto').textContent = `AquaPlants · AquaBrain · versión ${INFO.version} · Elaborado por ${INFO.elaborado_por} (${INFO.institucion})`;
+  } catch (e) { /* el pie conserva el texto base */ }
+}
+$('#pie-acerca').addEventListener('click', () => { if (usuario) irA('acerca'); else toast('Inicie sesión para ver «Acerca de».'); });
+function vAcerca() {
+  $('#contenido').innerHTML = `<h1>Acerca de AquaPlants</h1><p class="sub">Plataforma web de monitoreo para los controladores AquaBrain.</p>
+    <div class="card acerca"><dl>
+      <dt>Aplicación</dt><dd>AquaPlants · panel de monitoreo AquaBrain</dd>
+      <dt>Versión</dt><dd>${esc(INFO.version || '—')}</dd>
+      <dt>Elaborado por</dt><dd>${esc(INFO.elaborado_por || '—')}</dd>
+      <dt>Institución</dt><dd>${esc(INFO.institucion || '—')}</dd>
+      <dt>Qué hace</dt><dd>Recibe las lecturas de los sensores de cada AquaBrain, las compara con los umbrales de su instalación, genera alertas y conserva el historial, la bitácora de cultivos y los informes de gestión.</dd>
+      <dt>Tecnología</dt><dd>API REST en Python (Starlette), PostgreSQL en Google Cloud SQL, despliegue en Render con Docker.</dd>
+    </dl></div>`;
 }
 
 /* ================= Seguridad (Administrador) ================= */
@@ -234,10 +319,10 @@ async function vAlertas(filtro = '') {
   $('#f-est').addEventListener('change', (e) => vAlertas(e.target.value));
   try {
     const as = await API.get('/alertas' + (filtro ? '?estado=' + encodeURIComponent(filtro) : ''));
-    $('#lista').innerHTML = as.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Severidad</th><th>Dispositivo</th><th>Cultivos afectados</th><th>Detalle</th><th>Estado</th><th>Causa / solución</th><th></th></tr></thead><tbody>
+    $('#lista').innerHTML = as.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Severidad</th><th>Dispositivo</th><th>Cultivos afectados</th><th>Detalle</th><th>Estado</th><th>Responsable</th><th>Causa / solución</th><th></th></tr></thead><tbody>
       ${as.map(a => `<tr class="sev-${esc(a.severidad)}"><td>${esc(fmtFecha(a.creada_en))}</td><td>${badge(a.severidad, a.severidad === 'Crítica' ? 'b-bad' : 'b-warn')}</td>
       <td>${esc(a.dispositivo)}</td><td class="hint">${esc((a.cultivos || []).join(', ') || '—')}</td><td>${esc(a.mensaje)}</td>
-      <td>${badge(a.estado, a.estado === 'Resuelta' ? 'b-ok' : a.estado === 'Pendiente' ? 'b-bad' : 'b-warn')}</td><td>${esc(a.causa || '—')}</td>
+      <td>${badge(a.estado, a.estado === 'Resuelta' ? 'b-ok' : a.estado === 'Pendiente' ? 'b-bad' : 'b-warn')}</td><td>${esc(a.gestionada_por || '—')}</td><td>${esc(a.causa || '—')}</td>
       <td style="white-space:nowrap">${a.estado === 'Pendiente' ? `<button class="btn sec sm" data-a="proc" data-id="${a.id}">Tomar</button> ` : ''}${a.estado !== 'Resuelta' ? `<button class="btn sm" data-a="res" data-id="${a.id}">Resolver</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : vacio('No hay alertas para este filtro.');
   } catch (e) { $('#lista').innerHTML = errorBox(e.message); }
@@ -327,8 +412,8 @@ async function vInforme() {
         ${r.por_variable.map(v => `<tr><td>${esc(nombreVar(v.variable))}</td><td>${esc(v.mediciones)}</td><td>${esc(v.minimo)}</td><td>${esc(v.promedio)}</td><td>${esc(v.maximo)}</td><td>${v.umbral_min === null ? '—' : esc(v.umbral_min + ' – ' + v.umbral_max)}</td><td>${esc(v.fuera_de_rango + ' (' + v.pct_fuera + ' %)')}</td></tr>`).join('')}</tbody></table></div>` : vacio('Sin mediciones en el período.')}
         <h2>3. Desempeño por dispositivo</h2><div class="table-wrap"><table><thead><tr><th>Dispositivo</th><th>Instalación</th><th>Mediciones</th><th>Última comunicación</th></tr></thead><tbody>
         ${r.dispositivos.map(d => `<tr><td>${esc(d.codigo)} · ${esc(d.nombre)}</td><td>${esc(d.sistema)}</td><td>${esc((r.por_dispositivo.find(p => p.dispositivo === d.codigo) || {}).mediciones ?? 0)}</td><td>${esc(fmtFecha(d.ultima_comunicacion))}</td></tr>`).join('')}</tbody></table></div>
-        <h2>4. Alertas del período</h2>${r.alertas.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Dispositivo</th><th>Severidad</th><th>Detalle</th><th>Estado</th><th>Causa</th></tr></thead><tbody>
-        ${r.alertas.map(a => `<tr><td>${esc(fmtFecha(a.creada_en))}</td><td>${esc(a.dispositivo)}</td><td>${esc(a.severidad)}</td><td>${esc(a.mensaje)}</td><td>${esc(a.estado)}</td><td>${esc(a.causa ?? '—')}</td></tr>`).join('')}</tbody></table></div>` : vacio('Sin alertas en el período.')}
+        <h2>4. Alertas del período</h2>${r.alertas.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Dispositivo</th><th>Severidad</th><th>Detalle</th><th>Estado</th><th>Responsable</th><th>Causa</th></tr></thead><tbody>
+        ${r.alertas.map(a => `<tr><td>${esc(fmtFecha(a.creada_en))}</td><td>${esc(a.dispositivo)}</td><td>${esc(a.severidad)}</td><td>${esc(a.mensaje)}</td><td>${esc(a.estado)}</td><td>${esc(a.gestionada_por || '—')}</td><td>${esc(a.causa ?? '—')}</td></tr>`).join('')}</tbody></table></div>` : vacio('Sin alertas en el período.')}
         <h2>5. Cultivos y su operación</h2><p class="sub" style="margin-top:0">Cada cultivo recibe las mediciones y alertas de los dispositivos de su sistema.</p>${(r.por_cultivo || []).length ? `<div class="table-wrap"><table><thead><tr><th>Cultivo</th><th>Especie</th><th>Sistema</th><th>Encargado</th><th>Dispositivos</th><th>Mediciones</th><th>Alertas</th><th>Abiertas</th><th>Bitácora</th></tr></thead><tbody>
         ${r.por_cultivo.map(c => `<tr><td>${esc(c.cultivo)}</td><td class="hint">${esc(c.especie || '—')}</td><td>${esc(c.sistema)}</td><td>${esc(c.encargado || '—')}</td><td>${esc(c.dispositivos)}</td><td>${esc(c.mediciones)}</td><td>${esc(c.alertas)}</td><td>${esc(c.alertas_abiertas)}</td><td>${esc(c.registros_bitacora)}</td></tr>`).join('')}</tbody></table></div>` : vacio('Sin cultivos activos.')}
         <h2>6. Comparación de encargados</h2><p class="sub" style="margin-top:0">Alertas atendidas son las que el encargado gestionó en el período; el tiempo de resolución va desde que se creó la alerta hasta que la resolvió.</p>${(r.por_encargado || []).length ? `<div class="table-wrap"><table><thead><tr><th>Encargado</th><th>Cultivos a cargo</th><th>Alertas atendidas</th><th>Resueltas</th><th>% resolución</th><th>Tiempo medio de resolución</th><th>Abiertas en sus cultivos</th><th>Registros de bitácora</th></tr></thead><tbody>
@@ -373,8 +458,7 @@ const ENT = {
   usuarios: { titulo: 'Usuarios', ruta: '/usuarios', cols: [['nombre', 'Nombre'], ['email', 'Correo'], ['rol', 'Rol'], ['activo', 'Activo']] },
   sistemas: { titulo: 'Sistemas', ruta: '/sistemas', cols: [['nombre', 'Nombre'], ['ubicacion', 'Ubicación'], ['activo', 'Activo']] },
   cultivos: { titulo: 'Cultivos', ruta: '/cultivos', cols: [['nombre', 'Nombre'], ['especie', 'Especie'], ['fecha_inicio', 'Inicio'], ['encargado', 'Encargado'], ['activo', 'Activo']] },
-  dispositivos: { titulo: 'Dispositivos', ruta: '/dispositivos', cols: [['codigo', 'Código'], ['nombre', 'Nombre'], ['ultima_comunicacion', 'Última comunicación'], ['activo', 'Activo']] },
-  sensores: { titulo: 'Sensores', ruta: '/sensores', cols: [['id_dispositivo', 'Dispositivo'], ['variable', 'Variable'], ['unidad', 'Unidad'], ['activo', 'Activo']] },
+  dispositivos: { titulo: 'Dispositivos', ruta: '/dispositivos', cols: [['codigo', 'Código'], ['nombre', 'Nombre'], ['latitud', 'Latitud'], ['longitud', 'Longitud'], ['ultima_comunicacion', 'Última comunicación'], ['activo', 'Activo']] },
   umbrales: { titulo: 'Umbrales', ruta: '/umbrales', cols: [['id_sistema', 'Sistema'], ['variable', 'Variable'], ['minimo', 'Mínimo'], ['maximo', 'Máximo']], sinBorrar: true },
   seguridad: { titulo: 'Seguridad', ruta: '/configuracion', especial: true },
   respaldos: { titulo: 'Respaldos', ruta: '/respaldos', cols: [['creado_en', 'Fecha'], ['tipo', 'Tipo'], ['archivo', 'Archivo'], ['tamano', 'Tamaño (B)'], ['estado', 'Estado']], solo: true },
@@ -431,8 +515,7 @@ function camposDe(tab, edit) {
     cultivos: [{ n: 'id_sistema', etq: 'Sistema', tipo: 'select', opciones: optSis, req: true }, { n: 'nombre', etq: 'Nombre', req: true }, { n: 'especie', etq: 'Especie' },
       { n: 'fecha_inicio', etq: 'Fecha de inicio', tipo: 'date' }, { n: 'id_encargado', etq: 'Encargado', tipo: 'select', opciones: optEnc }, { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],
     dispositivos: [{ n: 'id_sistema', etq: 'Sistema', tipo: 'select', opciones: optSis, req: true }, { n: 'codigo', etq: 'Código (único)', req: true, ph: 'AB-003' }, { n: 'nombre', etq: 'Nombre', req: true },
-      { n: 'tipo', etq: 'Tipo', def: 'controlador' }, ...(edit ? [] : [{ n: 'variables', etq: 'Sensores a registrar', tipo: 'multi', opciones: optVar }]), { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],
-    sensores: [{ n: 'id_dispositivo', etq: 'Dispositivo', tipo: 'select', opciones: optDisp, req: true }, { n: 'variable', etq: 'Variable', tipo: 'select', opciones: optVar }, { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],
+      { n: 'tipo', etq: 'Tipo', def: 'controlador' }, ...(edit ? [] : [{ n: 'variables', etq: 'Sensores a registrar', tipo: 'multi', opciones: optVar }]), { n: 'latitud', etq: 'Latitud (GPS)', tipo: 'number', step: 'any', ph: '-33.4489' }, { n: 'longitud', etq: 'Longitud (GPS)', tipo: 'number', step: 'any', ph: '-70.6693' }, { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],
     umbrales: [{ n: 'id_sistema', etq: 'Sistema', tipo: 'select', opciones: optSis, req: true }, { n: 'variable', etq: 'Variable', tipo: 'select', opciones: optVar },
       { n: 'minimo', etq: 'Mínimo', tipo: 'number', step: 'any', req: true }, { n: 'maximo', etq: 'Máximo', tipo: 'number', step: 'any', req: true }],
   }[tab];

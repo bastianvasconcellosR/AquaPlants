@@ -18,6 +18,11 @@ IS_PG = DATABASE_URL.startswith("postgresql://")
 
 ENV = os.getenv("APP_ENV", "dev")  # dev | prod
 
+# Identificación de la aplicación (se muestra en el pie de cada pantalla y en «Acerca de»)
+VERSION = os.getenv("APP_VERSION", "1.3.0")
+AUTOR = os.getenv("APP_AUTOR", "Bastián Rojas")
+INSTITUCION = os.getenv("APP_INSTITUCION", "INACAP · Ingeniería Informática · Proyecto Integrado")
+
 JWT_SECRET = os.getenv("JWT_SECRET")
 if not JWT_SECRET:
     if ENV == "prod":
@@ -58,6 +63,10 @@ RANGOS_FISICOS = {
     "caudal": (0.0, 100.0),
     "conductividad_ec": (0.0, 20.0),
     "humedad_ambiente": (0.0, 100.0),
+    "nivel_liquido": (0.0, 500.0),
+    "temperatura_ambiente": (-20.0, 70.0),
+    "nitrogeno_agua": (0.0, 500.0),
+    "oxigeno_disuelto": (0.0, 25.0),
 }
 UNIDADES = {
     "ph": "pH",
@@ -65,6 +74,10 @@ UNIDADES = {
     "caudal": "L/min",
     "conductividad_ec": "mS/cm",
     "humedad_ambiente": "%",
+    "nivel_liquido": "cm",
+    "temperatura_ambiente": "°C",
+    "nitrogeno_agua": "mg/L",
+    "oxigeno_disuelto": "mg/L",
 }
 UMBRALES_DEFECTO = {
     "ph": (5.5, 6.8),
@@ -72,6 +85,10 @@ UMBRALES_DEFECTO = {
     "caudal": (0.5, 5.0),
     "conductividad_ec": (1.0, 2.5),
     "humedad_ambiente": (40.0, 85.0),
+    "nivel_liquido": (10.0, 80.0),
+    "temperatura_ambiente": (10.0, 32.0),
+    "nitrogeno_agua": (50.0, 200.0),
+    "oxigeno_disuelto": (5.0, 12.0),
 }
 NOMBRES = {
     "ph": "pH",
@@ -79,4 +96,12 @@ NOMBRES = {
     "caudal": "Caudal",
     "conductividad_ec": "Conductividad (EC)",
     "humedad_ambiente": "Humedad ambiente",
+    "nivel_liquido": "Nivel de líquido (ultrasonido)",
+    "temperatura_ambiente": "Temperatura ambiente",
+    "nitrogeno_agua": "Nitrógeno en agua",
+    "oxigeno_disuelto": "Oxígeno disuelto",
 }
+
+# AquaBrain II: sensores de la placa (no se quitan) y puertos jack para sensores externos opcionales.
+VARIABLES_BASE = ("nivel_liquido", "temperatura_ambiente", "humedad_ambiente")
+MAX_SENSORES_EXTERNOS = int(os.getenv("MAX_SENSORES_EXTERNOS", "6"))

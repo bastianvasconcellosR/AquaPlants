@@ -537,6 +537,57 @@ class Retroalimentacion(Base):
              st == 200 and fila is not None and fila["alertas_resueltas"] == 1 and fila["pct_resolucion"] == 100.0
              and fila["tiempo_medio_resolucion_min"] is not None and fila["registros_bitacora"] == 1)
 
+class RetroalimentacionEmpresa(Base):
+    """Retroalimentación de la empresa (dic-2026): GPS, sensores externos por jack, versión y responsable en reportes."""
+
+    def test_pi50_gps_del_dispositivo(self):
+        t = self.token("admin"); e = self.entorno()
+        sin_clave = self.api("PUT", "/posicion", {"latitud": -33.4, "longitud": -70.6})[0]
+        fuera = self.api("PUT", "/posicion", {"latitud": 95, "longitud": -70.6}, key=e["key"])[0]
+        ok = self.api("PUT", "/posicion", {"latitud": -33.45, "longitud": -70.66}, key=e["key"])[0]
+        _, est = self.api("GET", "/dashboard/estado", token=t)
+        d = next(x for x in est["dispositivos"] if x["codigo"] == e["codigo"])
+        caso("PI-50", "CU02", "El GPS del AquaBrain informa su ubicación y el estado la entrega para el mapa",
+             "sin API Key 401; latitud 95 → 422; posición válida 200 y /estado muestra latitud y longitud",
+             f"{sin_clave}; {fuera}; {ok}; lat={d['latitud']} lon={d['longitud']}",
+             sin_clave == 401 and fuera == 422 and ok == 200 and d["latitud"] == -33.45 and d["longitud"] == -70.66 and d["posicion_actualizada"])
+
+    def test_pi51_sensores_externos(self):
+        t, sup, enc = self.token("admin"), self.token("sup"), self.token("enc")
+        e = self.entorno()
+        st, d = self.api("POST", "/dispositivos", {"id_sistema": e["sistema"], "codigo": "JK-" + uuid.uuid4().hex[:6], "nombre": "AquaBrain II prueba",
+                                                    "variables": ["nivel_liquido", "temperatura_ambiente", "humedad_ambiente"]}, t)
+        did = d["id"]
+        externas = ["ph", "nitrogeno_agua", "oxigeno_disuelto", "temperatura_agua", "caudal", "conductividad_ec"]
+        creadas = [self.api("POST", f"/dispositivos/{did}/sensores", {"variable": v}, sup) for v in externas]
+        puertos = [c[1].get("puerto") for c in creadas]
+        septimo = self.api("POST", f"/dispositivos/{did}/sensores", {"variable": "ph"}, sup)[0]
+        _, lista = self.api("GET", f"/dispositivos/{did}/sensores", token=sup)
+        base = next(x for x in lista if x["variable"] == "nivel_liquido")
+        quitar_base = self.api("DELETE", f"/dispositivos/{did}/sensores/{base['id']}", token=sup)[0]
+        prohibido = self.api("POST", f"/dispositivos/{did}/sensores", {"variable": "ph"}, enc)[0]
+        quitar = self.api("DELETE", f"/dispositivos/{did}/sensores/{creadas[0][1]['id']}", token=sup)[0]
+        libre = self.api("POST", f"/dispositivos/{did}/sensores", {"variable": "ph", "puerto": 1}, sup)
+        base_como_ext = self.api("POST", f"/dispositivos/{did}/sensores", {"variable": "humedad_ambiente"}, sup)[0]
+        caso("PI-51", "CU06", "Administrador y Supervisor conectan o quitan sensores externos (jack) con tope de 6; los de la placa no se quitan",
+             "6 altas con puertos 1 a 6; la 7.ª 409; quitar sensor de la placa 409; Encargado 403; quitar externo 200 y reconectarlo reutiliza el puerto; variable de placa como externa 422",
+             f"{[c[0] for c in creadas]} puertos={puertos}; {septimo}; {quitar_base}; {prohibido}; {quitar}; reconexión={libre[0]} puerto={libre[1].get('puerto')}; {base_como_ext}",
+             st == 201 and all(c[0] == 201 for c in creadas) and puertos == [1, 2, 3, 4, 5, 6] and septimo == 409 and quitar_base == 409
+             and prohibido == 403 and quitar == 200 and libre[0] == 201 and libre[1]["puerto"] == 1 and base_como_ext == 422)
+
+    def test_pi52_version_y_responsable(self):
+        t = self.token("admin"); e = self.entorno()
+        st, h = self.api("GET", "/health")
+        self.api("POST", "/mediciones", {"variable": "ph", "valor": 7.9}, key=e["key"])
+        al = self.alertas(e, "Pendiente")[0]
+        self.api("PATCH", f"/alertas/{al['id']}", {"estado": "En proceso"}, t)
+        _, lista = self.api("GET", "/alertas", token=t)
+        fila = next(a for a in lista if a["id"] == al["id"])
+        caso("PI-52", "CU03", "La aplicación informa su versión y autoría; las alertas identifican al responsable",
+             "/health (público) con version y elaborado_por; la alerta gestionada muestra quién la tomó",
+             f"{st} version={h.get('version')} autor={h.get('elaborado_por')}; gestionada_por={fila.get('gestionada_por')}",
+             st == 200 and h.get("version") and h.get("elaborado_por") and fila.get("gestionada_por") == "Administrador")
+
 
 if __name__ == "__main__":
     unittest.main()

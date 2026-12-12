@@ -144,7 +144,8 @@ def cultivos_por_sistema(c):
 def estado(c):
     ahora = db.utcnow()
     limite = ahora - timedelta(seconds=config.OFFLINE_SEGUNDOS)
-    disps = c.all("""SELECT d.id, d.codigo, d.nombre, d.ultima_comunicacion, d.id_sistema, s.nombre AS sistema
+    disps = c.all("""SELECT d.id, d.codigo, d.nombre, d.ultima_comunicacion, d.id_sistema, s.nombre AS sistema,
+                            d.latitud, d.longitud, d.posicion_actualizada
                      FROM dispositivo d JOIN sistema s ON s.id = d.id_sistema
                      WHERE d.activo = ? ORDER BY d.id""", (True,))
     cult_sis = cultivos_por_sistema(c)
@@ -173,7 +174,8 @@ def estado(c):
                          "minimo": u["minimo"] if u else None, "maximo": u["maximo"] if u else None})
         salida.append({"id": d["id"], "codigo": d["codigo"], "nombre": d["nombre"], "sistema": d["sistema"],
                        "conexion": "en línea" if online else "sin conexión", "ultima_comunicacion": uc,
-                       "cultivos": cult_sis.get(d["id_sistema"], []), "sensores": sens})
+                       "cultivos": cult_sis.get(d["id_sistema"], []), "sensores": sens,
+                       "latitud": d["latitud"], "longitud": d["longitud"], "posicion_actualizada": db.iso(d["posicion_actualizada"])})
     pend = c.one("SELECT COUNT(*) AS n FROM alerta WHERE estado = 'Pendiente'")["n"]
     proc = c.one("SELECT COUNT(*) AS n FROM alerta WHERE estado = 'En proceso'")["n"]
     return {"generado_en": db.to_iso(ahora), "dispositivos": salida,

@@ -69,3 +69,8 @@ tbody tr:hover{background:#F6F9F5}
 
 .rg-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}.rg-grid div{display:flex;flex-direction:column;gap:2px}.rg-grid b{font-size:22px}.rg-grid small{font-size:12px}
 @media (max-width:760px){.rg-grid{grid-template-columns:repeat(2,1fr)}}
+
+.pie{max-width:1180px;margin:24px auto 16px;padding:12px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;text-align:center}
+.pie .link{background:none;border:0;color:var(--primary-d);text-decoration:underline;cursor:pointer;font:inherit;padding:0 0 0 8px}
+.acerca dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0}.acerca dt{color:var(--muted)}.acerca dd{margin:0}
+@media print{.pie{display:none}}

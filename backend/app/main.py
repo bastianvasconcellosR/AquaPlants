@@ -34,7 +34,7 @@ class CabecerasSeguridad:
                 h += [(b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
                       (b"referrer-policy", b"no-referrer"),
                       (b"content-security-policy",
-                       b"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")]
+                       b"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; frame-ancestors 'none'")]
                 if config.ENV == "prod":
                     h.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
                 if scope["path"].startswith("/api/"):
