@@ -93,6 +93,7 @@ async function iniciar() {
   $('#vista-login').hidden = false;
 }
 
+let captcha = null;
 $('#form-login').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const err = $('#l-error'); err.hidden = true;
@@ -100,36 +101,153 @@ $('#form-login').addEventListener('submit', async (ev) => {
   if (!email || !clave) { err.textContent = 'Ingrese correo y contraseña.'; err.hidden = false; return; }
   const btn = ev.submitter; btn.disabled = true;
   try {
-    const r = await API.post('/auth/login', { email, clave });
-    API.setToken(r.token); usuario = r.usuario; $('#l-clave').value = ''; entrar();
-  } catch (e) { err.textContent = e.message; err.hidden = false; }
+    const cuerpo = { email, clave };
+    if (!$('#l-captcha').hidden && captcha) { cuerpo.captcha_token = captcha; cuerpo.captcha_respuesta = $('#l-cap').value.trim(); }
+    const r = await API.post('/auth/login', cuerpo);
+    API.setToken(r.token); usuario = r.usuario; $('#l-clave').value = ''; $('#l-cap').value = ''; $('#l-captcha').hidden = true; captcha = null; entrar();
+  } catch (e) {
+    const d = e.datos || {};
+    if (d.captcha_requerido) { captcha = d.captcha_token; $('#l-pregunta').firstChild.textContent = d.pregunta; $('#l-captcha').hidden = false; $('#l-cap').value = ''; }
+    err.textContent = e.message; err.hidden = false;
+  }
   finally { btn.disabled = false; }
 });
 
 function entrar() {
   $('#vista-login').hidden = true; $('#app').hidden = false;
   $('#usuario-info').textContent = `${usuario.nombre} · ${usuario.rol}`;
-  const items = [['estado', 'Estado actual'], ['alertas', 'Alertas'], ['historico', 'Históricos'], ['mapa', 'Mapa'], ['cultivos', 'Cultivos'], ['bitacora', 'Bitácora']];
+  const esTec = usuario.rol === 'Técnico';
+  const items = esTec ? [['estado', 'Estado actual'], ['alertas', 'Alertas'], ['mapa', 'Mapa']]
+    : [['estado', 'Estado actual'], ['alertas', 'Alertas'], ['historico', 'Históricos'], ['mapa', 'Mapa'], ['cultivos', 'Cultivos'], ['bitacora', 'Bitácora']];
+  items.push(['incidencias', 'Incidencias'], ['avisos', 'Avisos']);
+  if (['Administrador', 'Supervisor'].includes(usuario.rol)) items.push(['bloqueos', 'Bloqueos']);
   if (['Administrador', 'Supervisor'].includes(usuario.rol)) items.push(['dispositivos', 'Dispositivos']);
   if (['Administrador', 'Supervisor'].includes(usuario.rol)) items.push(['informe', 'Informe de gestión']);
   if (usuario.rol === 'Administrador') items.push(['admin', 'Administración']);
   items.push(['acerca', 'Acerca de']);
   $('#nav').innerHTML = items.map(([k, t]) => `<button data-v="${k}">${t}</button>`).join('');
-  irA('estado');
+  irA('estado'); contarAvisos(); clearInterval(timerAvisos); timerAvisos = setInterval(contarAvisos, 60000);
 }
 function cerrarSesion(msg) {
-  clearInterval(timerEstado); API.setToken(null); usuario = null;
+  clearInterval(timerEstado); clearInterval(timerAvisos); API.setToken(null); usuario = null;
   $('#app').hidden = true; $('#vista-login').hidden = false;
   const err = $('#l-error'); if (msg) { err.textContent = msg; err.hidden = false; } else err.hidden = true;
 }
-$('#btn-salir').addEventListener('click', () => cerrarSesion());
+$('#btn-salir').addEventListener('click', async () => { try { await API.post('/auth/logout', {}); } catch (e) { /* la sesión local se cierra igual */ } cerrarSesion(); });
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) irA(b.dataset.v); });
 
 function irA(v) {
   vista = v; clearInterval(timerEstado);
   document.querySelectorAll('#nav button').forEach(b => { b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-  ({ estado: vEstado, alertas: vAlertas, historico: vHistorico, bitacora: vBitacora, cultivos: vCultivos, mapa: vMapa, dispositivos: vDispositivos, acerca: vAcerca, informe: vInforme, admin: vAdmin })[v]();
+  ({ estado: vEstado, alertas: vAlertas, historico: vHistorico, bitacora: vBitacora, cultivos: vCultivos, mapa: vMapa, incidencias: vIncidencias, avisos: vAvisos, bloqueos: vBloqueos, dispositivos: vDispositivos, acerca: vAcerca, informe: vInforme, admin: vAdmin })[v]();
 }
+
+/* ================= Incidencias y avisos ================= */
+let timerAvisos = null;
+async function contarAvisos() {
+  try {
+    const r = await API.get('/notificaciones'); const b = document.querySelector('#nav button[data-v=avisos]');
+    if (b) b.textContent = r.no_leidas ? `Avisos (${r.no_leidas})` : 'Avisos';
+  } catch (e) { /* el contador es informativo */ }
+}
+async function vAvisos() {
+  const m = $('#contenido');
+  m.innerHTML = `<h1>Avisos</h1><p class="sub">Notificaciones de incidencias que le corresponden.</p><div class="card" id="av">${cargando()}</div>`;
+  try {
+    const r = await API.get('/notificaciones');
+    $('#av').innerHTML = r.items.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Aviso</th><th>Estado</th></tr></thead><tbody>
+      ${r.items.map(n => `<tr><td>${esc(fmtFecha(n.creada_en))}</td><td>${esc(n.mensaje)}</td><td>${badge(n.leida ? 'Leído' : 'Nuevo', n.leida ? 'b-ok' : 'b-warn')}</td></tr>`).join('')}</tbody></table></div>` : vacio('No tiene avisos.');
+    if (r.no_leidas) { await API.post('/notificaciones/leer', {}); contarAvisos(); }
+  } catch (e) { $('#av').innerHTML = errorBox(e.message); }
+}
+async function vIncidencias(filtro = '') {
+  const m = $('#contenido'), rol = usuario.rol, esTec = rol === 'Técnico', puedeReportar = true;
+  m.innerHTML = `<h1>Incidencias</h1><p class="sub">${esTec ? 'Fallas de sensores, bombas y otros equipos que debe visitar y cerrar con un informe.' : 'Fallas de equipos e incidencias de producción. El Técnico atiende las fallas; las de producción llegan al Supervisor y, si se escalan, al Administrador.'}</p>
+    <div class="row"><label>Estado<select id="i-est"><option value="">Todas</option><option>Abierta</option><option>En visita</option><option>Cerrada</option></select></label>
+    ${puedeReportar ? '<button class="btn" id="i-nueva">Reportar incidencia</button>' : ''}</div><div class="card" id="i-lista">${cargando()}</div>`;
+  $('#i-est').value = filtro;
+  $('#i-est').addEventListener('change', (e) => vIncidencias(e.target.value));
+  $('#i-nueva')?.addEventListener('click', () => nuevaIncidencia());
+  try {
+    const is = await API.get('/incidencias' + (filtro ? '?estado=' + encodeURIComponent(filtro) : ''));
+    const accion = (i) => {
+      if (i.estado === 'Cerrada') return '';
+      let h = '';
+      if (i.tipo === 'falla_equipo' && esTec) { if (i.estado === 'Abierta') h += `<button class="btn sec sm" data-i="visita" data-id="${i.id}">Tomar</button> `; h += `<button class="btn sm" data-i="cerrar" data-id="${i.id}">Cerrar</button>`; }
+      if (i.tipo === 'produccion' && ['Administrador', 'Supervisor'].includes(rol)) h += `<button class="btn sm" data-i="cerrar" data-id="${i.id}">Cerrar</button> `;
+      if (i.tipo === 'produccion' && !i.escalada && rol !== 'Administrador') h += `<button class="btn sec sm" data-i="escalar" data-id="${i.id}">Escalar al Administrador</button>`;
+      return h;
+    };
+    $('#i-lista').innerHTML = is.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Dónde</th><th>Descripción</th><th>Estado</th><th>Reportada por</th><th>Técnico</th><th>Informe de cierre</th><th></th></tr></thead><tbody>
+      ${is.map(i => `<tr><td>${esc(fmtFecha(i.creada_en))}</td><td>${esc(i.tipo === 'falla_equipo' ? 'Falla de equipo' : 'Producción')}${i.escalada ? ' ' + badge('Escalada', 'b-bad') : ''}</td>
+      <td>${esc(i.tipo === 'falla_equipo' ? `${i.dispositivo} · ${i.componente}${i.variable ? ' (' + nombreVar(i.variable) + ')' : ''}` : i.cultivo)}</td><td>${esc(i.descripcion)}</td>
+      <td>${badge(i.estado, i.estado === 'Cerrada' ? 'b-ok' : i.estado === 'Abierta' ? 'b-bad' : 'b-warn')}</td><td>${esc(i.reportada_por)}</td><td>${esc(i.tecnico || '—')}</td><td>${esc(i.informe_visita || '—')}</td>
+      <td style="white-space:nowrap">${accion(i)}</td></tr>`).join('')}</tbody></table></div>` : vacio('No hay incidencias para este filtro.');
+  } catch (e) { $('#i-lista').innerHTML = errorBox(e.message); }
+}
+async function nuevaIncidencia() {
+  const esTec = usuario.rol === 'Técnico';
+  const opts = [{ v: 'sensor', t: 'Falla de un sensor' }, { v: 'bomba', t: 'Falla de una bomba' }, { v: 'dispositivo', t: 'Falla del dispositivo AquaBrain' }, { v: 'otro', t: 'Otro equipo' }];
+  if (!esTec) opts.push({ v: 'cultivo', t: 'Incidencia de producción (cultivo)' });
+  const a = await formulario('Reportar incidencia', [{ n: 'componente', etq: 'Qué ocurrió', tipo: 'select', opciones: opts }], {}, 'Continuar');
+  if (!a) return;
+  try {
+    let body;
+    if (a.componente === 'cultivo') {
+      const cs = (await API.get('/cultivos')).filter(c => c.activo);
+      if (!cs.length) { toast('No hay cultivos activos', true); return; }
+      const d = await formulario('Incidencia de producción', [{ n: 'id_cultivo', etq: 'Cultivo', tipo: 'select', opciones: cs.map(c => ({ v: c.id, t: c.nombre })) },
+        { n: 'descripcion', etq: 'Descripción', tipo: 'textarea', req: true, max: 500 }, ...(usuario.rol !== 'Administrador' ? [{ n: 'escalada', etq: 'Avisar también al Administrador', tipo: 'checkbox', def: false }] : [])], { escalada: false }, 'Reportar');
+      if (!d) return;
+      body = { tipo: 'produccion', componente: 'cultivo', id_cultivo: Number(d.id_cultivo), descripcion: d.descripcion, escalada: !!d.escalada };
+    } else {
+      const ds = (await API.get('/dashboard/estado')).dispositivos;
+      if (!ds.length) { toast('No hay dispositivos', true); return; }
+      const todos = ds.flatMap(d => d.sensores.map(s => ({ ...s, did: d.id, cod: d.codigo })));
+      const campos = a.componente === 'sensor'
+        ? [{ n: 'id_sensor', etq: 'Sensor con falla', tipo: 'select', opciones: todos.map(s => ({ v: s.id, t: `${s.cod} · ${nombreVar(s.variable)}` })) }]
+        : [{ n: 'id_dispositivo', etq: 'Dispositivo', tipo: 'select', opciones: ds.map(d => ({ v: d.id, t: `${d.codigo} · ${d.nombre}` })) }];
+      campos.push({ n: 'descripcion', etq: 'Descripción de la falla', tipo: 'textarea', req: true, max: 500 });
+      const d = await formulario('Falla de equipo', campos, {}, 'Reportar');
+      if (!d) return;
+      body = { tipo: 'falla_equipo', componente: a.componente, descripcion: d.descripcion };
+      if (a.componente === 'sensor') { body.id_sensor = Number(d.id_sensor); body.id_dispositivo = todos.find(s => s.id === body.id_sensor).did; }
+      else body.id_dispositivo = Number(d.id_dispositivo);
+    }
+    await API.post('/incidencias', body); toast('Incidencia reportada'); vIncidencias();
+  } catch (e) { toast(e.message, true); }
+}
+$('#contenido').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-i]'); if (!b || vista !== 'incidencias') return;
+  const id = b.dataset.id;
+  try {
+    if (b.dataset.i === 'visita') await API.patch('/incidencias/' + id, { estado: 'En visita' });
+    else if (b.dataset.i === 'escalar') await API.post(`/incidencias/${id}/escalar`, {});
+    else {
+      const d = await formulario('Cerrar incidencia', [{ n: 'informe_visita', etq: 'Informe de la visita o de la solución aplicada', tipo: 'textarea', req: true, max: 500 }], {}, 'Cerrar incidencia');
+      if (!d) return;
+      await API.patch('/incidencias/' + id, { estado: 'Cerrada', informe_visita: d.informe_visita });
+    }
+    toast('Incidencia actualizada'); vIncidencias($('#i-est').value);
+  } catch (e) { toast(e.message, true); vIncidencias($('#i-est').value); }
+});
+
+/* ================= Bloqueos de usuarios ================= */
+async function vBloqueos() {
+  const m = $('#contenido');
+  m.innerHTML = `<h1>Bloqueos de cuentas</h1><p class="sub">Cuentas con intentos fallidos o bloqueadas temporalmente. ${usuario.rol === 'Supervisor' ? 'Puede desbloquear a Encargados y Técnicos.' : 'Puede desbloquear a cualquier usuario.'}</p><div class="card" id="b-lista">${cargando()}</div>`;
+  try {
+    const bs = await API.get('/usuarios/bloqueados');
+    $('#b-lista').innerHTML = bs.length ? `<div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Intentos fallidos</th><th>Bloqueada hasta</th><th></th></tr></thead><tbody>
+      ${bs.map(b => `<tr><td>${esc(b.nombre)}</td><td>${esc(b.email)}</td><td>${esc(b.rol)}</td><td>${badge(b.bloqueada ? 'Bloqueada' : 'Con intentos fallidos', b.bloqueada ? 'b-bad' : 'b-warn')}</td><td>${esc(b.intentos_fallidos)}</td><td>${esc(b.bloqueada ? fmtFecha(b.bloqueado_hasta) : '—')}</td>
+      <td>${usuario.rol === 'Supervisor' && !['Encargado', 'Técnico'].includes(b.rol) ? '' : `<button class="btn sm" data-b="${b.id}">Desbloquear</button>`}</td></tr>`).join('')}</tbody></table></div>` : vacio('No hay cuentas bloqueadas ni con intentos fallidos.');
+  } catch (e) { $('#b-lista').innerHTML = errorBox(e.message); }
+}
+$('#contenido').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-b]'); if (!b || vista !== 'bloqueos') return;
+  try { await API.post(`/usuarios/${b.dataset.b}/desbloquear`, {}); toast('Cuenta desbloqueada'); } catch (e) { toast(e.message, true); }
+  vBloqueos();
+});
 
 /* ================= Mapa GPS ================= */
 let mapa = null;
@@ -216,16 +334,18 @@ async function adminSeguridad(body) {
   try {
     const cfg = await API.get('/configuracion');
     body.innerHTML = `<h2 style="margin-top:0">Política de inicio de sesión</h2>
-      <p class="sub">Define cuántas veces puede equivocarse un usuario con su contraseña antes de que la cuenta se bloquee temporalmente.</p>
-      <form id="f-seg" class="form-inline" style="display:grid;gap:12px;max-width:380px">
+      <p class="sub">Parámetros de seguridad del acceso. Ningún valor está fijo en el código: se guardan en la base de datos y se aplican de inmediato.</p>
+      <form id="f-seg" class="form-inline" style="display:grid;gap:12px;max-width:420px">
         <label>Intentos fallidos permitidos (3 a 10)<input id="s-int" type="number" min="3" max="10" step="1" value="${esc(cfg.max_intentos)}" required></label>
         <label>Minutos de bloqueo (1 a 1440)<input id="s-min" type="number" min="1" max="1440" step="1" value="${esc(cfg.bloqueo_minutos)}" required></label>
+        <label>Exigir CAPTCHA tras N intentos fallidos (0 = desactivado, máx. 10)<input id="s-cap" type="number" min="0" max="10" step="1" value="${esc(cfg.captcha_desde)}" required></label>
+        <label>Solicitudes de inicio de sesión por minuto y por IP (3 a 600)<input id="s-lim" type="number" min="3" max="600" step="1" value="${esc(cfg.limite_login_min)}" required></label>
         <div><button class="btn" type="submit">Guardar</button></div>
       </form>`;
     $('#f-seg').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       try {
-        await API.put('/configuracion', { max_intentos: Number($('#s-int').value), bloqueo_minutos: Number($('#s-min').value) });
+        await API.put('/configuracion', { max_intentos: Number($('#s-int').value), bloqueo_minutos: Number($('#s-min').value), captcha_desde: Number($('#s-cap').value), limite_login_min: Number($('#s-lim').value) });
         toast('Configuración guardada');
       } catch (e) { toast(e.message, true); }
     });
@@ -510,7 +630,7 @@ function camposDe(tab, edit) {
   return {
     usuarios: [{ n: 'nombre', etq: 'Nombre', req: true }, { n: 'email', etq: 'Correo', tipo: 'email', req: true },
       { n: 'clave', etq: 'Contraseña', tipo: 'password', req: !edit, ayuda: edit ? 'Déjela vacía para no cambiarla. ' : 'Mínimo 10 caracteres, con letras y números.' },
-      { n: 'rol', etq: 'Rol', tipo: 'select', opciones: ['Administrador', 'Supervisor', 'Encargado'].map(r => ({ v: r, t: r })) }, { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],
+      { n: 'rol', etq: 'Rol', tipo: 'select', opciones: ['Administrador', 'Supervisor', 'Encargado', 'Técnico'].map(r => ({ v: r, t: r })) }, { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],
     sistemas: [{ n: 'nombre', etq: 'Nombre', req: true }, { n: 'ubicacion', etq: 'Ubicación' }, { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],
     cultivos: [{ n: 'id_sistema', etq: 'Sistema', tipo: 'select', opciones: optSis, req: true }, { n: 'nombre', etq: 'Nombre', req: true }, { n: 'especie', etq: 'Especie' },
       { n: 'fecha_inicio', etq: 'Fecha de inicio', tipo: 'date' }, { n: 'id_encargado', etq: 'Encargado', tipo: 'select', opciones: optEnc }, { n: 'activo', etq: 'Activo', tipo: 'checkbox' }],

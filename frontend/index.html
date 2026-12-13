@@ -22,6 +22,7 @@
       <h1>Iniciar sesión</h1>
       <label>Correo electrónico<input id="l-email" type="email" autocomplete="username" required></label>
       <label>Contraseña<input id="l-clave" type="password" autocomplete="current-password" required></label>
+      <label id="l-captcha" hidden><span id="l-pregunta">Verificación</span><input id="l-cap" type="text" inputmode="numeric" autocomplete="off" maxlength="3" aria-describedby="l-ayuda-cap"><span class="hint" id="l-ayuda-cap">Verificación de seguridad tras varios intentos fallidos.</span></label>
       <div id="l-error" class="msg error" role="alert" hidden></div>
       <button class="btn" type="submit">Ingresar</button>
       <span class="hint">Acceso solo para personal autorizado. La sesión caduca a los 60 minutos.</span>

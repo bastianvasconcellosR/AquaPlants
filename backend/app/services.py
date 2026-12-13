@@ -22,6 +22,17 @@ def auditar(c, usuario, accion, detalle=None, id_cultivo=None, categoria="audito
     })
 
 
+def notificar(c, roles, tipo, mensaje, usuarios=()):
+    """Una notificación por cada usuario activo de los roles indicados (más usuarios puntuales)."""
+    destino = set(usuarios)
+    for r in roles:
+        for u in c.all("SELECT u.id FROM usuario u JOIN rol r ON r.id = u.id_rol WHERE r.nombre = ? AND u.activo = ?", (r, True)):
+            destino.add(u["id"])
+    ahora = db.to_iso(db.utcnow())
+    for uid in destino:
+        c.insert("notificacion", {"id_usuario": uid, "tipo": tipo, "mensaje": mensaje[:255], "creada_en": ahora, "leida": False})
+
+
 def leer_config(c):
     """Intentos máximos de contraseña y minutos de bloqueo: valor guardado en la BD o, si no existe, el valor por defecto."""
     filas = {f["clave"]: f["valor"] for f in c.all("SELECT clave, valor FROM configuracion")}
@@ -31,7 +42,9 @@ def leer_config(c):
         except (KeyError, ValueError):
             return defecto
     return {"max_intentos": num("max_intentos", config.MAX_INTENTOS),
-            "bloqueo_minutos": num("bloqueo_minutos", config.BLOQUEO_MINUTOS)}
+            "bloqueo_minutos": num("bloqueo_minutos", config.BLOQUEO_MINUTOS),
+            "captcha_desde": num("captcha_desde", config.CAPTCHA_DESDE),
+            "limite_login_min": num("limite_login_min", config.LIMITE_LOGIN_MIN)}
 
 
 # ---------------------------------------------------------------- alertas
@@ -212,7 +225,7 @@ def _purgar_antiguos():
 
 
 TABLAS = ["rol", "usuario", "sistema", "cultivo", "dispositivo", "sensor", "umbral", "medicion", "alerta",
-          "evento_bitacora", "respaldo"]
+          "evento_bitacora", "respaldo", "incidencia", "notificacion", "configuracion"]
 
 
 def _volcado_json(ruta):

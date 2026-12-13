@@ -33,3 +33,15 @@ Tip: `python simulator/simulador.py ... --escenario ph_alto --ciclos 2` deja una
 - **Encargado por cultivo:** pestaña **Cultivos**. El Supervisor y el Administrador eligen el encargado de cada cultivo (`PUT /cultivos/{id}/encargado`); el Encargado ve sus cultivos con «Solo mis cultivos». Cada cambio queda en la auditoría.
 - **Intentos de contraseña configurables:** Administración → **Seguridad**. El Administrador define los intentos permitidos (3 a 10) y los minutos de bloqueo; se guarda en la tabla `configuracion` y se aplica de inmediato.
 - **Comparación de encargados:** Informe de gestión, sección 6: cultivos a cargo, alertas atendidas y resueltas, % de resolución, tiempo medio de resolución y registros de bitácora por encargado.
+
+## Funciones agregadas tras la retroalimentación de la empresa (dic-2026)
+- **Versión y autoría:** pie de cada pantalla («versión … · Elaborado por …») y sección **Acerca de**. Los textos salen de `/api/v1/health` (variables `APP_VERSION`, `APP_AUTOR`).
+- **Mapa:** pestaña **Mapa** con la posición GPS de cada AquaBrain (verde en línea, rojo sin conexión). El equipo informa su posición con `PUT /api/v1/posicion` y el simulador lo hace solo. El Administrador también puede escribir latitud y longitud al crear o editar el dispositivo.
+- **Sensores externos (AquaBrain II):** pestaña **Dispositivos**. Cada equipo trae nivel de líquido, temperatura ambiente y humedad ambiente, y admite hasta **6 sensores externos por jack** (pH, nitrógeno en agua, oxígeno disuelto, etc.). Administrador y Supervisor los agregan o quitan; los de la placa no se pueden quitar. Para que un sensor nuevo genere alertas hay que definir su umbral en Administración → Umbrales.
+- **Rol Técnico e incidencias:** pestaña **Incidencias**. Encargado, Supervisor y Administrador reportan una falla de sensor, bomba o dispositivo; el Técnico la **toma**, visita el equipo y la **cierra con un informe**. Las incidencias de producción llegan al Supervisor y, si se **escalan**, también al Administrador. Cada actor recibe un **aviso** (pestaña Avisos). Usuario de demostración: `tecnico@aquaplants.cl` / `Tecnico2026aq`.
+- **Responsable en reportes:** alertas e informe de gestión muestran quién gestionó cada alerta.
+- **Seguridad parametrizable** (Administración → Seguridad): intentos permitidos, minutos de bloqueo, **CAPTCHA** tras N intentos fallidos (0 lo desactiva) y límite de solicitudes de login por minuto y por IP. Nada de esto está fijo en el código.
+- **Bloqueos:** el Supervisor y el Administrador ven las cuentas con intentos fallidos o bloqueadas y las **desbloquean con un clic** (el Supervisor solo a Encargados y Técnicos). Reciben un aviso al segundo intento fallido y al bloquearse la cuenta.
+- **Sesiones:** **Salir** cierra la sesión también en el servidor; cambiar la contraseña o desactivar al usuario invalida el token emitido.
+- **Bitácora inmutable:** la base de datos rechaza `UPDATE` y `DELETE` sobre `evento_bitacora` (PI-60).
+

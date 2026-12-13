@@ -10,8 +10,8 @@
   {
     "id": "PM-02",
     "descripcion": "Login correcto del Encargado: menú acorde al rol (sin Administración)",
-    "esperado": "ve Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora y Acerca de; no ve Administración ni Informe",
-    "obtenido": "Estado actual, Alertas, Históricos, Mapa, Cultivos, Bitácora, Acerca de",
+    "esperado": "ve Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora, Incidencias, Avisos y Acerca de; no ve Administración ni Informe",
+    "obtenido": "Estado actual, Alertas, Históricos, Mapa, Cultivos, Bitácora, Incidencias, Avisos, Acerca de",
     "estado": "Aprobado",
     "evidencia": ""
   },
@@ -43,7 +43,7 @@
     "id": "PM-06",
     "descripcion": "Histórico: gráfico dibujado con estadísticas; el Encargado no ve «Exportar CSV»",
     "esperado": "canvas con píxeles dibujados, 4 tarjetas de estadísticas y sin botón CSV",
-    "obtenido": "píxeles=175114, csv visible=false",
+    "obtenido": "píxeles=175105, csv visible=false",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-06-historico.png"
   },
@@ -59,7 +59,7 @@
     "id": "PM-08",
     "descripcion": "Pérdida de conexión del navegador con la API: aviso claro, sin pantalla en blanco",
     "esperado": "mensaje «Sin conexión con el servidor…» y/o error legible",
-    "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (11-12-26, 9:11:52 p. m.). Reintentando…",
+    "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (13-12-26, 1:19:21 a. m.). Reintentando…",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-08-sin-conexion.png"
   },
@@ -91,7 +91,7 @@
     "id": "PM-12",
     "descripcion": "Respaldo manual desde la UI",
     "esperado": "aparece una fila «manual» con estado Completo",
-    "obtenido": " 11-12-26, 9:11:56 p. m.manualrespaldo_20261212_001156.sqlite323584Completo ",
+    "obtenido": " 13-12-26, 1:19:25 a. m.manualrespaldo_20261213_041925.sqlite344064Completo ",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-12-respaldos.png"
   },
@@ -107,7 +107,7 @@
     "id": "PM-15",
     "descripcion": "Informe de gestión visible desde la interfaz (Administrador/Supervisor)",
     "esperado": "aparecen resumen ejecutivo, variables, desempeño por dispositivo y alertas",
-    "obtenido": "Período: 10-12-26, 9:11:58 p. m. a 11-12-26, 9:11:58 p. m. · Generado por Administrador el 11-12-26, 9:11:58 p",
+    "obtenido": "Período: 12-12-26, 1:19:27 a. m. a 13-12-26, 1:19:27 a. m. · Generado por Administrador el 13-12-26, 1:19:27 a",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-15-informe-gestion.png"
   },
@@ -142,6 +142,22 @@
     "obtenido": " AplicaciónAquaPlants · panel de monitoreo AquaBrain Versión1.3.0 Elaborado porBastián Rojas InstituciónINACAP",
     "estado": "Aprobado",
     "evidencia": "docs/evidencias/pm-19-acerca-de.png"
+  },
+  {
+    "id": "PM-20",
+    "descripcion": "Incidencia de equipo: el Encargado reporta una falla y el Técnico la toma y la cierra con informe",
+    "esperado": "el Técnico ve un menú reducido con avisos; la incidencia pasa de Abierta a Cerrada con su nombre y el informe",
+    "obtenido": "Encargado: FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme d | menú técnico: Estado actual, Alertas, Mapa, Incidencias, Avisos (1), Acerca de | FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme de cierre 13-12-26, 1:19:29 a. ",
+    "estado": "Aprobado",
+    "evidencia": "docs/evidencias/pm-20-incidencia-tecnico.png"
+  },
+  {
+    "id": "PM-21",
+    "descripcion": "Tras dos intentos fallidos el login pide un CAPTCHA y con la respuesta correcta permite entrar",
+    "esperado": "aparece la verificación aritmética, el ingreso con la respuesta correcta funciona y el Supervisor ve la vista Bloqueos",
+    "obtenido": "captcha=true «¿Cuánto es 4 + 1?»",
+    "estado": "Aprobado",
+    "evidencia": "docs/evidencias/pm-21-captcha-login.png"
   },
   {
     "id": "PM-14",

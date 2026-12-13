@@ -23,7 +23,7 @@ const api = async (m, r, b, h = {}) => {
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aq_ui_'));
   const srv = spawn('python3', ['-m', 'uvicorn', 'backend.app.main:app', '--port', String(PUERTO), '--log-level', 'warning'], {
-    cwd: RAIZ, env: { ...process.env, DATABASE_URL: `sqlite:///${dir}/ui.db`, JWT_SECRET: 'secreto-ui-0123456789abcdef0123456789', ADMIN_PASSWORD: ADMIN[1], BACKUP_DIR: dir + '/r', BACKUP_AUTO: '0', SEED_DEMO: '1', APP_ENV: 'test' }, stdio: 'ignore' });
+    cwd: RAIZ, env: { ...process.env, DATABASE_URL: `sqlite:///${dir}/ui.db`, JWT_SECRET: 'secreto-ui-0123456789abcdef0123456789', ADMIN_PASSWORD: ADMIN[1], BACKUP_DIR: dir + '/r', BACKUP_AUTO: '0', SEED_DEMO: '1', APP_ENV: 'test', CAPTCHA_DESDE: '2', LIMITE_LOGIN_MIN: '600' }, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) { try { if ((await fetch(URL + '/api/v1/health')).ok) break; } catch (e) {} await new Promise(r => setTimeout(r, 150)); }
 
   const [, la] = await api('POST', '/auth/login', { email: ADMIN[0], clave: ADMIN[1] }); const tokA = la.token;
@@ -47,7 +47,7 @@ const api = async (m, r, b, h = {}) => {
     // PM-02
     await p.fill('#l-clave', ENC[1]); await p.click('#form-login button'); await p.waitForSelector('#nav button');
     let nav = await p.$$eval('#nav button', e => e.map(x => x.textContent));
-    registrar('PM-02', 'Login correcto del Encargado: menú acorde al rol (sin Administración)', 've Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora y Acerca de; no ve Administración ni Informe', nav.join(', '), nav.length === 7 && nav.includes('Mapa') && nav.includes('Acerca de') && !nav.includes('Administración'));
+    registrar('PM-02', 'Login correcto del Encargado: menú acorde al rol (sin Administración)', 've Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora, Incidencias, Avisos y Acerca de; no ve Administración ni Informe', nav.join(', '), nav.length === 9 && nav.includes('Incidencias') && nav.includes('Mapa') && nav.includes('Acerca de') && !nav.includes('Administración'));
     // PM-03: flujo completo medición → API → dashboard
     await api('POST', '/mediciones', { variable: 'ph', valor: 6.2 }, { 'X-API-Key': key });
     await api('POST', '/mediciones', { variable: 'temperatura_agua', valor: 22.5 }, { 'X-API-Key': key });
@@ -136,6 +136,31 @@ const api = async (m, r, b, h = {}) => {
     registrar('PM-18', 'Administrador y Supervisor gestionan los sensores externos (hasta 6 por puertos jack) de cada dispositivo', 'cada AquaBrain muestra sensores de la placa y externos con su puerto, y permite agregar o quitar', dv.slice(0, 110), /Sensores de la placa/.test(dv) && /Sensores externos \(\d de 6\)/.test(dv), await shot('pm-18-dispositivos'));
     await p.click('button[data-v=acerca]'); await p.waitForSelector('.acerca dl'); const ac = (await p.textContent('.acerca')).replace(/\s+/g, ' ');
     registrar('PM-19', 'Sección «Acerca de» con versión y equipo desarrollador', 'muestra aplicación, versión, elaborado por e institución', ac.slice(0, 110), /Versión/.test(ac) && /Elaborado por/.test(ac) && /INACAP/.test(ac), await shot('pm-19-acerca-de'));
+    // PM-20 incidencia: el Encargado reporta una falla y el Técnico la toma y la cierra
+    const entrar = async (cred) => { await p.click('#btn-salir'); await p.waitForSelector('#form-login'); await p.fill('#l-email', cred[0]); await p.fill('#l-clave', cred[1]); await p.click('#form-login button'); await p.waitForSelector('#nav button'); };
+    await entrar(ENC); await p.click('button[data-v=incidencias]'); await p.waitForSelector('#i-nueva'); await p.click('#i-nueva');
+    await p.selectOption('#f-componente', 'bomba'); await p.click('#dlg-ok'); await p.waitForSelector('#f-descripcion');
+    await p.fill('#f-descripcion', 'La bomba de recirculación no enciende'); await p.click('#dlg-ok'); await p.waitForSelector('#i-lista table'); await p.waitForTimeout(400);
+    const filaEnc = (await p.textContent('#i-lista')).replace(/\s+/g, ' ');
+    await entrar(['tecnico@aquaplants.cl', 'Tecnico2026aq']);
+    const navT = await p.$$eval('#nav button', e => e.map(x => x.textContent)); await p.waitForTimeout(500);
+    await p.click('button[data-v=incidencias]'); await p.waitForSelector('#i-lista table'); await p.click('#i-lista button[data-i=visita]'); await p.waitForTimeout(700);
+    await p.click('#i-lista button[data-i=cerrar]'); await p.fill('#f-informe_visita', 'Se cambió el fusible de la bomba'); await p.click('#dlg-ok'); await p.waitForTimeout(900);
+    const filaTec = (await p.textContent('#i-lista')).replace(/\s+/g, ' ');
+    registrar('PM-20', 'Incidencia de equipo: el Encargado reporta una falla y el Técnico la toma y la cierra con informe', 'el Técnico ve un menú reducido con avisos; la incidencia pasa de Abierta a Cerrada con su nombre y el informe',
+      `Encargado: ${filaEnc.slice(0, 60)} | menú técnico: ${navT.join(', ')} | ${filaTec.slice(0, 90)}`,
+      /Abierta/.test(filaEnc) && !navT.includes('Cultivos') && navT.some(x => x.startsWith('Avisos')) && /Cerrada/.test(filaTec) && /Pablo Reyes/.test(filaTec) && /fusible/.test(filaTec), await shot('pm-20-incidencia-tecnico'));
+    // PM-21 CAPTCHA tras intentos fallidos y bloqueos visibles para el Supervisor
+    await p.click('#btn-salir'); await p.waitForSelector('#form-login');
+    await p.fill('#l-email', 'supervisor@aquaplants.cl');
+    for (const mala of ['mala-clave-uno', 'mala-clave-dos']) { await p.fill('#l-clave', mala); await p.click('#form-login button'); await p.waitForSelector('#l-error:not([hidden])'); await p.waitForTimeout(300); }
+    const capVisible = await p.isVisible('#l-captcha'); const preg = capVisible ? await p.textContent('#l-pregunta') : '';
+    const [a1, b1] = (preg.match(/\d+/g) || [0, 0]).map(Number);
+    await p.fill('#l-clave', 'Super2026aq'); await p.fill('#l-cap', String(a1 + b1)); const antesShot = await shot('pm-21-captcha-login');
+    await p.click('#form-login button'); await p.waitForSelector('#nav button');
+    await p.click('button[data-v=bloqueos]'); await p.waitForSelector('#b-lista'); await p.waitForTimeout(500);
+    registrar('PM-21', 'Tras dos intentos fallidos el login pide un CAPTCHA y con la respuesta correcta permite entrar', 'aparece la verificación aritmética, el ingreso con la respuesta correcta funciona y el Supervisor ve la vista Bloqueos',
+      `captcha=${capVisible} «${preg.trim()}»`, capVisible && /Cuánto es/.test(preg) && await p.isVisible('#b-lista'), antesShot);
     // PM-14 teclado / accesibilidad básica
     await p.goto(URL); await p.evaluate(() => sessionStorage.clear()); await p.reload(); await p.waitForSelector('#form-login');
     await p.keyboard.press('Tab'); const foco1 = await p.evaluate(() => document.activeElement.id); await p.keyboard.press('Tab'); const foco2 = await p.evaluate(() => document.activeElement.id);

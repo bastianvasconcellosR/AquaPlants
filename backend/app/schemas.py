@@ -19,6 +19,8 @@ class Base(BaseModel):
 class LoginIn(Base):
     email: str = Field(max_length=120)
     clave: str = Field(min_length=1, max_length=128)
+    captcha_token: Optional[str] = Field(default=None, max_length=300)
+    captcha_respuesta: Optional[str] = Field(default=None, max_length=10)
 
 
 class UsuarioIn(Base):
@@ -39,7 +41,7 @@ class UsuarioIn(Base):
     @field_validator("rol")
     @classmethod
     def _rol(cls, v):
-        if v not in ("Administrador", "Supervisor", "Encargado"):
+        if v not in ("Administrador", "Supervisor", "Encargado", "Técnico"):
             raise ValueError("rol inexistente")
         return v
 
@@ -83,6 +85,8 @@ class AsignacionIn(Base):
 class ConfiguracionIn(Base):
     max_intentos: int = Field(ge=3, le=10)
     bloqueo_minutos: int = Field(ge=1, le=1440)
+    captcha_desde: Optional[int] = Field(default=None, ge=0, le=10)       # 0 = el CAPTCHA se desactiva
+    limite_login_min: Optional[int] = Field(default=None, ge=3, le=600)
 
 
 class DispositivoIn(Base):
@@ -226,3 +230,47 @@ def mensajes(e: ValidationError):
         msg = err["msg"].replace("Value error, ", "")
         out.append({"campo": campo, "mensaje": msg})
     return out
+
+
+class IncidenciaIn(Base):
+    tipo: str
+    componente: str
+    id_dispositivo: Optional[int] = Field(default=None, ge=1)
+    id_sensor: Optional[int] = Field(default=None, ge=1)
+    id_cultivo: Optional[int] = Field(default=None, ge=1)
+    descripcion: str = Field(min_length=5, max_length=500)
+    escalada: bool = False
+
+    @model_validator(mode="after")
+    def _coherencia(self):
+        if self.tipo == "falla_equipo":
+            if self.componente not in ("sensor", "bomba", "dispositivo", "otro"):
+                raise ValueError("componente debe ser sensor, bomba, dispositivo u otro")
+            if self.id_dispositivo is None:
+                raise ValueError("id_dispositivo es obligatorio en una falla de equipo")
+            if self.componente == "sensor" and self.id_sensor is None:
+                raise ValueError("id_sensor es obligatorio cuando la falla es de un sensor")
+            if self.id_cultivo is not None:
+                raise ValueError("una falla de equipo no lleva cultivo")
+        elif self.tipo == "produccion":
+            if self.componente != "cultivo":
+                raise ValueError("una incidencia de producción tiene componente 'cultivo'")
+            if self.id_cultivo is None:
+                raise ValueError("id_cultivo es obligatorio en una incidencia de producción")
+            if self.id_dispositivo is not None or self.id_sensor is not None:
+                raise ValueError("una incidencia de producción no lleva dispositivo ni sensor")
+        else:
+            raise ValueError("tipo debe ser 'falla_equipo' o 'produccion'")
+        return self
+
+
+class IncidenciaPatch(Base):
+    estado: str
+    informe_visita: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("estado")
+    @classmethod
+    def _e(cls, v):
+        if v not in ("En visita", "Cerrada"):
+            raise ValueError("estado destino debe ser 'En visita' o 'Cerrada'")
+        return v

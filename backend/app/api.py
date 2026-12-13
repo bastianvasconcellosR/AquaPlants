@@ -13,8 +13,9 @@ from . import config, db, schemas, security, services
 from .security import error, requiere
 
 routes = []
-ADMIN, SUP, ENC = "Administrador", "Supervisor", "Encargado"
+ADMIN, SUP, ENC, TEC = "Administrador", "Supervisor", "Encargado", "Técnico"
 TODOS = (ADMIN, SUP, ENC)
+LECTURA = TODOS + (TEC,)   # el Técnico consulta estado, mapa y alertas, pero no gestiona cultivos ni alertas
 P = "/api/v1"
 
 
@@ -113,38 +114,76 @@ def health(request):
 
 
 # ================================================================ CU01 autenticación
+def _ip(request):
+    xff = request.headers.get("x-forwarded-for", "")
+    return (xff.split(",")[0].strip() if xff else (request.client.host if request.client else "?")) or "?"
+
+
+@ruta("/auth/captcha", "GET", publico=True)
+def captcha(request):
+    return ok(security.crear_captcha())
+
+
 @ruta("/auth/login", "POST", publico=True)
 @manejar
 def login(request):
     d = cuerpo(request, schemas.LoginIn)
     ahora = db.utcnow()
     generico = "Correo o contraseña incorrectos"
+    email = d.email.lower()
     with db.connect() as c:
-        u = c.one("SELECT u.*, r.nombre AS rol FROM usuario u JOIN rol r ON r.id = u.id_rol WHERE u.email = ?",
-                  (d.email.lower(),))
+        cfg = services.leer_config(c)
+        if security.excede_tasa_login(_ip(request), cfg["limite_login_min"]):
+            return error(429, "Demasiados intentos de inicio de sesión desde su red; espere un minuto")
+        pide_captcha = cfg["captcha_desde"] > 0 and security.fallos_recientes(email) >= cfg["captcha_desde"]
+        if pide_captcha and not security.verificar_captcha(d.captcha_token, d.captcha_respuesta):
+            return JSONResponse({"error": "Resuelva la verificación para continuar", "captcha_requerido": True, **security.crear_captcha()}, status_code=428)
+
+        def rechazo(status, mensaje):
+            extra = {}
+            if cfg["captcha_desde"] > 0 and security.fallos_recientes(email) >= cfg["captcha_desde"]:
+                extra = {"captcha_requerido": True, **security.crear_captcha()}
+            return JSONResponse({"error": mensaje, **extra}, status_code=status)
+
+        u = c.one("SELECT u.*, r.nombre AS rol FROM usuario u JOIN rol r ON r.id = u.id_rol WHERE u.email = ?", (email,))
         if not u:
             security.verificar_clave(d.clave, "scrypt$AAAA$AAAA")  # iguala el tiempo de respuesta
+            security.registrar_fallo(email)
             services.auditar(c, None, "login_fallido", "correo desconocido")
-            return error(401, generico)
-        cfg = services.leer_config(c)
+            return rechazo(401, generico)
         bh = db.iso(u["bloqueado_hasta"])
         if bh and db.parse_iso(bh) > ahora:
             return error(423, "Cuenta bloqueada temporalmente por intentos fallidos. Intente más tarde.")
         if not security.verificar_clave(d.clave, u["hash_clave"]):
+            security.registrar_fallo(email)
             n = u["intentos_fallidos"] + 1
             cambios = {"intentos_fallidos": n}
             if n >= cfg["max_intentos"]:
                 cambios = {"intentos_fallidos": 0,
                            "bloqueado_hasta": db.to_iso(ahora + timedelta(minutes=cfg["bloqueo_minutos"]))}
+                services.notificar(c, (SUP, ADMIN), "seguridad", f"La cuenta {u['email']} fue bloqueada por {cfg['max_intentos']} intentos fallidos ({cfg['bloqueo_minutos']} min). Puede desbloquearla en «Bloqueos».")
+            elif n == 2:
+                services.notificar(c, (SUP, ADMIN), "seguridad", f"Intentos fallidos repetidos de inicio de sesión en la cuenta {u['email']}.")
             c.update("usuario", cambios, "id = ?", (u["id"],))
             services.auditar(c, u, "login_fallido", f"intento {n}")
-            return error(401, generico)
+            return rechazo(401, generico)
         if not u["activo"]:
             return error(403, "Usuario desactivado. Contacte al Administrador.")
+        security.limpiar_fallos(email)
         c.update("usuario", {"intentos_fallidos": 0, "bloqueado_hasta": None}, "id = ?", (u["id"],))
         services.auditar(c, u, "login_ok")
     return ok({"token": security.crear_token(u, u["rol"]), "expira_en_min": config.JWT_MINUTOS,
                "usuario": {"id": u["id"], "nombre": u["nombre"], "email": u["email"], "rol": u["rol"]}})
+
+
+@ruta("/auth/logout", "POST")
+def logout(request):
+    """Cierra la sesión en el servidor: el token emitido deja de ser válido (incrementa token_version)."""
+    u = request.state.usuario
+    with db.connect() as c:
+        c.update("usuario", {"token_version": int(u.get("token_version") or 0) + 1}, "id = ?", (u["id"],))
+        services.auditar(c, u, "logout")
+    return ok({"ok": True})
 
 
 @ruta("/auth/me", "GET")
@@ -209,6 +248,8 @@ def usuarios_editar(request):
             if falla:
                 return error(422, "Datos inválidos", detalles=[{"campo": "clave", "mensaje": falla}])
             cambios["hash_clave"] = security.hash_clave(d.clave)
+        if d.clave or not d.activo:
+            cambios["token_version"] = int(u.get("token_version") or 0) + 1   # revoca las sesiones abiertas
         c.update("usuario", cambios, "id = ?", (uid,))
         services.auditar(c, request.state.usuario, "usuario_editado", f"id={uid}")
     return ok({"id": uid})
@@ -223,7 +264,7 @@ def usuarios_desactivar(request):
             return error(404, "Usuario no encontrado")
         if u["rol"] == ADMIN and _ultimo_admin(c, uid):
             return error(409, "No se puede desactivar al último Administrador activo")
-        c.update("usuario", {"activo": False}, "id = ?", (uid,))
+        c.update("usuario", {"activo": False, "token_version": int(u.get("token_version") or 0) + 1}, "id = ?", (uid,))
         services.auditar(c, request.state.usuario, "usuario_desactivado", f"id={uid}")
     return ok({"id": uid, "activo": False})
 
@@ -252,14 +293,49 @@ def config_guardar(request):
     ahora = db.to_iso(db.utcnow())
     with db.connect() as c:
         antes = services.leer_config(c)
-        for k, v in (("max_intentos", d.max_intentos), ("bloqueo_minutos", d.bloqueo_minutos)):
+        nuevo = {"max_intentos": d.max_intentos, "bloqueo_minutos": d.bloqueo_minutos,
+                 "captcha_desde": antes["captcha_desde"] if d.captcha_desde is None else d.captcha_desde,
+                 "limite_login_min": antes["limite_login_min"] if d.limite_login_min is None else d.limite_login_min}
+        for k, v in nuevo.items():
             if c.one("SELECT clave FROM configuracion WHERE clave = ?", (k,)):
                 c.update("configuracion", {"valor": str(v), "actualizado_en": ahora}, "clave = ?", (k,))
             else:
                 c.execute("INSERT INTO configuracion (clave, valor, actualizado_en) VALUES (?, ?, ?)", (k, str(v), ahora))  # sin columna id: no usar insert()
         services.auditar(c, request.state.usuario, "configuracion_modificada",
-                         f"max_intentos {antes['max_intentos']}->{d.max_intentos}; bloqueo_minutos {antes['bloqueo_minutos']}->{d.bloqueo_minutos}")
-    return ok({"max_intentos": d.max_intentos, "bloqueo_minutos": d.bloqueo_minutos})
+                         "; ".join(f"{k} {antes[k]}->{v}" for k, v in nuevo.items() if antes[k] != v) or "sin cambios")
+    return ok(nuevo)
+
+
+@ruta("/usuarios/bloqueados", "GET", ADMIN, SUP)
+def usuarios_bloqueados(request):
+    ahora = db.utcnow()
+    with db.connect() as c:
+        filas = c.all("SELECT u.id, u.nombre, u.email, u.bloqueado_hasta, u.intentos_fallidos, r.nombre AS rol FROM usuario u "
+                      "JOIN rol r ON r.id = u.id_rol WHERE u.bloqueado_hasta IS NOT NULL OR u.intentos_fallidos > 0 ORDER BY u.nombre")
+    salida = []
+    for f in filas:
+        f = _limpiar(f)
+        bh = f.get("bloqueado_hasta")
+        f["bloqueada"] = bool(bh) and db.parse_iso(bh) > ahora
+        if f["bloqueada"] or f["intentos_fallidos"] > 0:
+            salida.append(f)
+    return ok(salida)
+
+
+@ruta("/usuarios/{id:int}/desbloquear", "POST", ADMIN, SUP)
+def usuarios_desbloquear(request):
+    actor = request.state.usuario
+    uid = request.path_params["id"]
+    with db.connect() as c:
+        u = c.one("SELECT u.*, r.nombre AS rol FROM usuario u JOIN rol r ON r.id = u.id_rol WHERE u.id = ?", (uid,))
+        if not u:
+            return error(404, "Usuario no encontrado")
+        if actor["rol"] == SUP and u["rol"] not in (ENC, TEC):
+            return error(403, "El Supervisor solo puede desbloquear a Encargados y Técnicos")
+        c.update("usuario", {"intentos_fallidos": 0, "bloqueado_hasta": None}, "id = ?", (uid,))
+        security.limpiar_fallos(u["email"])
+        services.auditar(c, actor, "usuario_desbloqueado", f"id={uid}")
+    return ok({"id": uid, "bloqueada": False})
 
 
 @ruta("/encargados", "GET", ADMIN, SUP)
@@ -385,7 +461,7 @@ _crud("sensores", "sensor", schemas.SensorIn, ["id_dispositivo", "variable", "un
       fk=("id_dispositivo", "dispositivo"))
 
 
-@ruta("/dispositivos", "GET", *TODOS)
+@ruta("/dispositivos", "GET", *LECTURA)
 def disp_listar(request):
     with db.connect() as c:
         return ok([_limpiar(f) for f in c.all("SELECT * FROM dispositivo ORDER BY id")])
@@ -587,14 +663,14 @@ def medicion_lote(request):
 
 
 # ================================================================ CU02 dashboard
-@ruta("/dashboard/estado", "GET", *TODOS)
+@ruta("/dashboard/estado", "GET", *LECTURA)
 def dashboard(request):
     with db.connect() as c:
         return ok(services.estado(c))
 
 
 # ================================================================ CU03 / CU04 alertas
-@ruta("/alertas", "GET", *TODOS)
+@ruta("/alertas", "GET", *LECTURA)
 def alertas_listar(request):
     estado = request.query_params.get("estado")
     if estado and estado not in services.ESTADOS_ALERTA:
@@ -643,6 +719,138 @@ def alerta_gestionar(request):
                             "id_usuario": request.state.usuario["id"]}, "id = ?", (i,))
         services.auditar(c, request.state.usuario, "alerta_" + d.estado.lower().replace(" ", "_"), f"id={i}")
     return ok({"id": i, "estado": d.estado})
+
+
+# ================================================================ incidencias y notificaciones
+_INC_SQL = """SELECT i.id, i.tipo, i.componente, i.id_dispositivo, d.codigo AS dispositivo, i.id_sensor, se.variable AS variable,
+                     i.id_cultivo, cu.nombre AS cultivo, i.descripcion, i.estado, i.escalada, i.id_reporta, ur.nombre AS reportada_por,
+                     i.id_tecnico, ut.nombre AS tecnico, i.informe_visita, i.creada_en, i.actualizada_en, i.cerrada_en
+              FROM incidencia i LEFT JOIN dispositivo d ON d.id = i.id_dispositivo LEFT JOIN sensor se ON se.id = i.id_sensor
+              LEFT JOIN cultivo cu ON cu.id = i.id_cultivo JOIN usuario ur ON ur.id = i.id_reporta
+              LEFT JOIN usuario ut ON ut.id = i.id_tecnico"""
+
+
+@ruta("/incidencias", "GET", *LECTURA)
+def incidencias_listar(request):
+    u = request.state.usuario
+    estado = request.query_params.get("estado")
+    if estado and estado not in ("Abierta", "En visita", "Cerrada"):
+        return error(422, "Estado inválido", validos=["Abierta", "En visita", "Cerrada"])
+    cond, params = [], []
+    if u["rol"] == ENC:
+        cond.append("i.id_reporta = ?"); params.append(u["id"])      # el Encargado ve las que reportó
+    elif u["rol"] == TEC:
+        cond.append("i.tipo = 'falla_equipo'")                       # el Técnico atiende fallas de equipo
+    if estado:
+        cond.append("i.estado = ?"); params.append(estado)
+    sql = _INC_SQL + (" WHERE " + " AND ".join(cond) if cond else "") + " ORDER BY i.creada_en DESC, i.id DESC LIMIT 200"
+    with db.connect() as c:
+        return ok([_limpiar(f) for f in c.all(sql, params)])
+
+
+@ruta("/incidencias", "POST", *LECTURA)
+@manejar
+def incidencia_crear(request):
+    u = request.state.usuario
+    d = cuerpo(request, schemas.IncidenciaIn)
+    if d.escalada and u["rol"] not in (ADMIN, SUP, ENC):
+        return error(403, "Su rol no puede escalar incidencias")
+    with db.connect() as c:
+        if d.tipo == "produccion":
+            if u["rol"] == TEC:
+                return error(403, "El Técnico reporta fallas de equipo, no incidencias de producción")
+            cu = c.one("SELECT id, nombre, activo FROM cultivo WHERE id = ?", (d.id_cultivo,))
+            if not cu:
+                return error(422, "Datos inválidos", detalles=[{"campo": "id_cultivo", "mensaje": "el cultivo no existe"}])
+        else:
+            disp = c.one("SELECT id, codigo FROM dispositivo WHERE id = ?", (d.id_dispositivo,))
+            if not disp:
+                return error(422, "Datos inválidos", detalles=[{"campo": "id_dispositivo", "mensaje": "el dispositivo no existe"}])
+            if d.id_sensor is not None and not c.one("SELECT id FROM sensor WHERE id = ? AND id_dispositivo = ?", (d.id_sensor, d.id_dispositivo)):
+                return error(422, "Datos inválidos", detalles=[{"campo": "id_sensor", "mensaje": "el sensor no pertenece al dispositivo"}])
+        ahora = db.to_iso(db.utcnow())
+        iid = c.insert("incidencia", {"tipo": d.tipo, "componente": d.componente, "id_dispositivo": d.id_dispositivo,
+                                      "id_sensor": d.id_sensor, "id_cultivo": d.id_cultivo, "descripcion": d.descripcion,
+                                      "estado": "Abierta", "escalada": d.escalada, "id_reporta": u["id"], "creada_en": ahora})
+        if d.tipo == "falla_equipo":
+            donde = f"{disp['codigo']} ({d.componente})"
+            services.notificar(c, (TEC, SUP), "incidencia", f"Falla de equipo #{iid} en {donde}: {d.descripcion}")
+        else:
+            donde = cu["nombre"]
+            services.notificar(c, (SUP,) + ((ADMIN,) if d.escalada else ()), "incidencia", f"Incidencia de producción #{iid} en {donde}: {d.descripcion}")
+        services.auditar(c, u, "incidencia_creada", f"id={iid}; {d.tipo}; {donde}", id_cultivo=d.id_cultivo)
+    return ok({"id": iid, "estado": "Abierta"}, 201)
+
+
+@ruta("/incidencias/{id:int}", "PATCH", ADMIN, SUP, TEC)
+@manejar
+def incidencia_gestionar(request):
+    u = request.state.usuario
+    i = request.path_params["id"]
+    d = cuerpo(request, schemas.IncidenciaPatch)
+    with db.connect() as c:
+        inc = c.one("SELECT * FROM incidencia WHERE id = ?", (i,))
+        if not inc:
+            return error(404, "Incidencia no encontrada")
+        if u["rol"] == TEC and inc["tipo"] != "falla_equipo":
+            return error(403, "El Técnico solo gestiona fallas de equipo")
+        if u["rol"] != TEC and inc["tipo"] == "falla_equipo":
+            return error(403, "Las fallas de equipo las gestiona el Técnico")
+        if inc["estado"] == "Cerrada":
+            return error(409, "La incidencia ya está cerrada y no admite cambios")
+        if inc["estado"] == d.estado:
+            return error(409, f"La incidencia ya está '{d.estado}'")
+        if d.estado == "Cerrada" and not (d.informe_visita and d.informe_visita.strip()):
+            return error(422, "Datos inválidos", detalles=[{"campo": "informe_visita", "mensaje": "el informe de la visita o de la solución es obligatorio al cerrar"}])
+        if d.estado == "En visita" and inc["tipo"] == "produccion":
+            return error(409, "Una incidencia de producción se cierra directamente con su informe")
+        if inc["id_tecnico"] not in (None, u["id"]) and u["rol"] == TEC and inc["estado"] == "En visita":
+            return error(409, "Otro técnico ya tomó esta incidencia")
+        ahora = db.to_iso(db.utcnow())
+        cambios = {"estado": d.estado, "actualizada_en": ahora, "id_tecnico": u["id"]}
+        if d.estado == "Cerrada":
+            cambios.update(informe_visita=d.informe_visita.strip(), cerrada_en=ahora)
+        c.update("incidencia", cambios, "id = ?", (i,))
+        if d.estado == "Cerrada":
+            services.notificar(c, (SUP,), "incidencia", f"Incidencia #{i} cerrada por {u['nombre']}: {d.informe_visita.strip()}", usuarios=(inc["id_reporta"],))
+        services.auditar(c, u, "incidencia_" + d.estado.lower().replace(" ", "_"), f"id={i}", id_cultivo=inc["id_cultivo"])
+    return ok({"id": i, "estado": d.estado})
+
+
+@ruta("/incidencias/{id:int}/escalar", "POST", ADMIN, SUP, ENC)
+@manejar
+def incidencia_escalar(request):
+    u = request.state.usuario
+    i = request.path_params["id"]
+    with db.connect() as c:
+        inc = c.one("SELECT * FROM incidencia WHERE id = ?", (i,))
+        if not inc or (u["rol"] == ENC and inc["id_reporta"] != u["id"]):
+            return error(404, "Incidencia no encontrada")
+        if inc["estado"] == "Cerrada":
+            return error(409, "La incidencia ya está cerrada")
+        if inc["escalada"]:
+            return error(409, "La incidencia ya fue escalada al Administrador")
+        c.update("incidencia", {"escalada": True, "actualizada_en": db.to_iso(db.utcnow())}, "id = ?", (i,))
+        services.notificar(c, (ADMIN,), "incidencia", f"Incidencia #{i} escalada por {u['nombre']}: {inc['descripcion']}")
+        services.auditar(c, u, "incidencia_escalada", f"id={i}", id_cultivo=inc["id_cultivo"])
+    return ok({"id": i, "escalada": True})
+
+
+@ruta("/notificaciones", "GET", *LECTURA)
+def notificaciones_listar(request):
+    u = request.state.usuario
+    with db.connect() as c:
+        filas = c.all("SELECT id, tipo, mensaje, creada_en, leida FROM notificacion WHERE id_usuario = ? ORDER BY creada_en DESC, id DESC LIMIT 50", (u["id"],))
+        no_leidas = c.one("SELECT COUNT(*) AS n FROM notificacion WHERE id_usuario = ? AND leida = ?", (u["id"], False))["n"]
+    return ok({"no_leidas": no_leidas, "items": [_limpiar(f) for f in filas]})
+
+
+@ruta("/notificaciones/leer", "POST", *LECTURA)
+def notificaciones_leer(request):
+    u = request.state.usuario
+    with db.connect() as c:
+        c.execute("UPDATE notificacion SET leida = ? WHERE id_usuario = ? AND leida = ?", (True, u["id"], False))
+    return ok({"ok": True})
 
 
 # ================================================================ CU05 histórico / CU12 CSV

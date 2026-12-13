@@ -1,6 +1,7 @@
 """Pruebas de integración (PI): API real + base de datos real (servidor levantado por tests/base.py)."""
 import csv
 import io
+import re
 import time
 import unittest
 import uuid
@@ -8,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 
-from tests.base import ADMIN_EMAIL, ADMIN_PASS, ENC, JWT_SECRET, OFFLINE_S, Base, caso, http
+from tests.base import ADMIN_EMAIL, ADMIN_PASS, ENC, JWT_SECRET, OFFLINE_S, Base, caso, consulta_bd, http
 
 
 def iso(dt):
@@ -491,7 +492,7 @@ class Retroalimentacion(Base):
         fuera = self.api("PUT", "/configuracion", {"max_intentos": 2, "bloqueo_minutos": 15}, t)[0]
         no_admin = self.api("PUT", "/configuracion", {"max_intentos": 4, "bloqueo_minutos": 15}, sup)[0]
         try:
-            ok = self.api("PUT", "/configuracion", {"max_intentos": 3, "bloqueo_minutos": 10}, t)[0]
+            ok = self.api("PUT", "/configuracion", {"max_intentos": 3, "bloqueo_minutos": 10, "captcha_desde": 0}, t)[0]
             _, _, mail, clave = (None,) + self._usuario("Encargado")
             codigos = [self.login(mail, "mala-clave-1")[0] for _ in range(3)]
             correcta = self.login(mail, clave)[0]
@@ -587,6 +588,165 @@ class RetroalimentacionEmpresa(Base):
              "/health (público) con version y elaborado_por; la alerta gestionada muestra quién la tomó",
              f"{st} version={h.get('version')} autor={h.get('elaborado_por')}; gestionada_por={fila.get('gestionada_por')}",
              st == 200 and h.get("version") and h.get("elaborado_por") and fila.get("gestionada_por") == "Administrador")
+
+
+    def test_pi53_incidencia_falla_de_equipo(self):
+        adm, sup, enc, tec = self.token("admin"), self.token("sup"), self.token("enc"), self.token("tec")
+        e = self.entorno()
+        _, est = self.api("GET", "/dashboard/estado", token=tec)
+        d = next(x for x in est["dispositivos"] if x["codigo"] == e["codigo"])
+        sen = d["sensores"][0]["id"]
+        _, antes = self.api("GET", "/notificaciones", token=tec)
+        invalida = self.api("POST", "/incidencias", {"tipo": "falla_equipo", "componente": "sensor", "id_dispositivo": d["id"], "descripcion": "sensor sin lectura"}, enc)[0]
+        st, inc = self.api("POST", "/incidencias", {"tipo": "falla_equipo", "componente": "sensor", "id_dispositivo": d["id"], "id_sensor": sen,
+                                                    "descripcion": "El sensor no entrega lecturas desde ayer"}, enc)
+        iid = inc["id"]
+        _, noti = self.api("GET", "/notificaciones", token=tec)
+        _, noti_sup = self.api("GET", "/notificaciones", token=sup)
+        sup_gestiona = self.api("PATCH", f"/incidencias/{iid}", {"estado": "En visita"}, sup)[0]
+        toma = self.api("PATCH", f"/incidencias/{iid}", {"estado": "En visita"}, tec)[0]
+        sin_informe = self.api("PATCH", f"/incidencias/{iid}", {"estado": "Cerrada"}, tec)[0]
+        cierra = self.api("PATCH", f"/incidencias/{iid}", {"estado": "Cerrada", "informe_visita": "Se reemplazó el cable del sensor en terreno"}, tec)[0]
+        de_nuevo = self.api("PATCH", f"/incidencias/{iid}", {"estado": "En visita"}, tec)[0]
+        _, lista = self.api("GET", "/incidencias?estado=Cerrada", token=sup)
+        fila = next((x for x in lista if x["id"] == iid), None)
+        _, noti_enc = self.api("GET", "/notificaciones", token=enc)
+        caso("PI-53", "CU13", "Falla de un sensor o bomba: el Encargado la reporta, el Técnico la toma, visita el equipo y la cierra con informe",
+             "falla de sensor sin id_sensor 422; alta 201; Técnico y Supervisor reciben aviso; Supervisor no puede gestionarla 403; Técnico toma 200, cerrar sin informe 422, cerrar con informe 200; reabrir 409; el Encargado recibe el cierre",
+             f"{invalida}; {st}; técnico +{noti['no_leidas'] - antes['no_leidas']}; sup avisos={len(noti_sup['items'])}; {sup_gestiona}; {toma}; {sin_informe}; {cierra}; {de_nuevo}; técnico={fila and fila['tecnico']!r}",
+             invalida == 422 and st == 201 and noti["no_leidas"] == antes["no_leidas"] + 1 and noti_sup["items"] and sup_gestiona == 403 and toma == 200
+             and sin_informe == 422 and cierra == 200 and de_nuevo == 409 and fila and fila["tecnico"] == "Pablo Reyes"
+             and any("cerrada" in n["mensaje"] for n in noti_enc["items"]))
+
+    def test_pi54_incidencia_de_produccion(self):
+        adm, sup, enc, tec = self.token("admin"), self.token("sup"), self.token("enc"), self.token("tec")
+        e = self.entorno(); _, cu = self.api("POST", "/cultivos", {"id_sistema": e["sistema"], "nombre": "Cultivo con plaga"}, adm)
+        tecnico_reporta = self.api("POST", "/incidencias", {"tipo": "produccion", "componente": "cultivo", "id_cultivo": cu["id"], "descripcion": "Plaga en las hojas"}, tec)[0]
+        _, antes = self.api("GET", "/notificaciones", token=adm)
+        st, inc = self.api("POST", "/incidencias", {"tipo": "produccion", "componente": "cultivo", "id_cultivo": cu["id"], "descripcion": "Plaga en las hojas inferiores"}, enc)
+        _, despues = self.api("GET", "/notificaciones", token=adm)
+        esc = self.api("POST", f"/incidencias/{inc['id']}/escalar", {}, enc)[0]
+        _, tras = self.api("GET", "/notificaciones", token=adm)
+        otra = self.api("POST", f"/incidencias/{inc['id']}/escalar", {}, enc)[0]
+        tec_ve = [x for x in self.api("GET", "/incidencias", token=tec)[1] if x["id"] == inc["id"]]
+        tec_cierra = self.api("PATCH", f"/incidencias/{inc['id']}", {"estado": "Cerrada", "informe_visita": "x" * 10}, tec)[0]
+        cierra = self.api("PATCH", f"/incidencias/{inc['id']}", {"estado": "Cerrada", "informe_visita": "Se aplicó control biológico"}, sup)[0]
+        caso("PI-54", "CU13", "Incidencia de producción: llega al Supervisor y, si se escala, también al Administrador; el Técnico no interviene",
+             "el Técnico no puede reportarla 403; alta 201 sin aviso al Administrador; al escalar 200 el Administrador recibe aviso; escalar de nuevo 409; el Técnico no la ve ni la cierra; el Supervisor la cierra 200",
+             f"{tecnico_reporta}; {st}; admin {antes['no_leidas']}→{despues['no_leidas']}→{tras['no_leidas']}; {esc}; {otra}; técnico la ve={bool(tec_ve)}; {tec_cierra}; {cierra}",
+             tecnico_reporta == 403 and st == 201 and despues["no_leidas"] == antes["no_leidas"] and esc == 200 and tras["no_leidas"] == antes["no_leidas"] + 1
+             and otra == 409 and not tec_ve and tec_cierra == 403 and cierra == 200)
+
+    def test_pi55_permisos_del_tecnico(self):
+        tec, adm = self.token("tec"), self.token("admin")
+        lee = [self.api("GET", r, token=tec)[0] for r in ("/dashboard/estado", "/alertas", "/incidencias", "/notificaciones")]
+        prohibido = [self.api("GET", r, token=tec)[0] for r in ("/cultivos", "/usuarios", "/bitacora", "/configuracion")]
+        crea = self.api("POST", "/sistemas", {"nombre": "No debe crearse"}, tec)[0]
+        mail = f"t{uuid.uuid4().hex[:8]}@aquaplants.cl"
+        alta = self.api("POST", "/usuarios", {"nombre": "Técnico nuevo", "email": mail, "clave": "ClaveBuena2026", "rol": "Técnico"}, adm)[0]
+        caso("PI-55", "CU06", "El rol Técnico solo consulta estado, mapa, alertas e incidencias; el Administrador puede crear usuarios Técnico",
+             "lecturas permitidas 200; cultivos, usuarios, bitácora y configuración 403; crear sistema 403; alta de usuario Técnico 201",
+             f"{lee}; {prohibido}; {crea}; {alta}",
+             lee == [200] * 4 and prohibido == [403] * 4 and crea == 403 and alta == 201)
+
+
+class SeguridadReforzada(Base):
+    """Retroalimentación de la empresa y del profesor: CAPTCHA, límite de tasa, desbloqueo, avisos, sesiones y bitácora inmutable."""
+
+    def _usuario(self, rol="Encargado", clave="ClaveBuena2026"):
+        t = self.token("admin"); mail = f"s{uuid.uuid4().hex[:8]}@aquaplants.cl"
+        st, u = self.api("POST", "/usuarios", {"nombre": f"Prueba {rol}", "email": mail, "clave": clave, "rol": rol}, t)
+        assert st == 201, u
+        return u["id"], mail, clave
+
+    def _con_config(self, **cambios):
+        t = self.token("admin"); _, antes = self.api("GET", "/configuracion", token=t)
+        assert self.api("PUT", "/configuracion", {**antes, **cambios}, t)[0] == 200
+        return antes
+
+    def test_pi56_captcha_tras_fallos(self):
+        t = self.token("admin"); antes = self._con_config(max_intentos=10, captcha_desde=2)
+        try:
+            _, mail, clave = self._usuario()
+            r1 = self.login(mail, "mala-clave-1"); r2 = self.login(mail, "mala-clave-2")
+            sin = self.login(mail, clave)
+            pregunta = sin[1].get("pregunta", ""); a, b = [int(x) for x in re.findall(r"\d+", pregunta)]
+            mal = self.api("POST", "/auth/login", {"email": mail, "clave": clave, "captcha_token": sin[1]["captcha_token"], "captcha_respuesta": str(a + b + 1)})[0]
+            falso = self.api("POST", "/auth/login", {"email": mail, "clave": clave, "captcha_token": "x.y", "captcha_respuesta": str(a + b)})[0]
+            bien = self.api("POST", "/auth/login", {"email": mail, "clave": clave, "captcha_token": sin[1]["captcha_token"], "captcha_respuesta": str(a + b)})[0]
+            despues = self.login(mail, clave)[0]
+        finally:
+            self.api("PUT", "/configuracion", antes, t)
+        caso("PI-56", "CU01", "Tras 2 intentos fallidos el login exige resolver un CAPTCHA (anti-suplantación); el umbral lo define el Administrador",
+             "401, 401 con captcha_requerido; clave correcta sin captcha 428; respuesta errónea 428; token falso 428; respuesta correcta 200; luego entra sin captcha",
+             f"{r1[0]}, {r2[0]} captcha={r2[1].get('captcha_requerido')}; {sin[0]}; {mal}; {falso}; {bien}; {despues}",
+             r1[0] == 401 and r2[0] == 401 and r2[1].get("captcha_requerido") and sin[0] == 428 and mal == 428 and falso == 428 and bien == 200 and despues == 200)
+
+    def test_pi57_limite_de_tasa_en_login(self):
+        t = self.token("admin"); antes = self._con_config(limite_login_min=3, captcha_desde=0)
+        try:
+            codigos = [self.login("nadie@aquaplants.cl", "ClaveMala2026")[0] for _ in range(5)]
+        finally:
+            self.api("PUT", "/configuracion", antes, t)
+        caso("PI-57", "CU01", "El login limita las solicitudes por minuto y por IP (parámetro del Administrador)",
+             "con límite 3 por minuto, al superarlo el login responde 429 aunque la clave sea errónea",
+             str(codigos), codigos[-1] == 429 and set(codigos) <= {401, 429})
+
+    def test_pi58_supervisor_desbloquea_y_recibe_avisos(self):
+        t, sup, enc = self.token("admin"), self.token("sup"), self.token("enc")
+        antes = self._con_config(max_intentos=3, captcha_desde=0, limite_login_min=300)
+        try:
+            uid, mail, clave = self._usuario("Encargado"); _, _, _ = self._usuario("Técnico")
+            codigos = [self.login(mail, "mala-clave-1")[0] for _ in range(3)] + [self.login(mail, clave)[0]]
+            _, avisos = self.api("GET", "/notificaciones", token=sup)
+            hay_aviso = any(mail in n["mensaje"] and "bloqueada" in n["mensaje"] for n in avisos["items"]) and any(mail in n["mensaje"] and "repetidos" in n["mensaje"] for n in avisos["items"])
+            _, lista = self.api("GET", "/usuarios/bloqueados", token=sup)
+            figura = any(x["id"] == uid and x["bloqueada"] for x in lista)
+            enc_no = self.api("POST", f"/usuarios/{uid}/desbloquear", {}, enc)[0]
+            adm_id = self.api("GET", "/auth/me", token=t)[1]["id"]
+            a_admin = self.api("POST", f"/usuarios/{adm_id}/desbloquear", {}, sup)[0]
+            desb = self.api("POST", f"/usuarios/{uid}/desbloquear", {}, sup)[0]
+            entra = self.login(mail, clave)[0]
+        finally:
+            self.api("PUT", "/configuracion", antes, t)
+        caso("PI-58", "CU06", "El Supervisor recibe avisos de intentos fallidos y bloqueos y puede desbloquear rápidamente a Encargados y Técnicos",
+             "tras 3 fallos: 401×3 y 423; avisos de «intentos repetidos» y «bloqueada» al Supervisor; figura en bloqueados; Encargado 403; desbloquear a un Administrador 403; Supervisor desbloquea 200 y el usuario entra",
+             f"{codigos}; avisos={hay_aviso}; lista={figura}; {enc_no}; {a_admin}; {desb}; {entra}",
+             codigos == [401, 401, 401, 423] and hay_aviso and figura and enc_no == 403 and a_admin == 403 and desb == 200 and entra == 200)
+
+    def test_pi59_sesion_se_revoca(self):
+        t = self.token("admin")
+        uid, mail, clave = self._usuario("Encargado")
+        tok = self.login(mail, clave)[1]["token"]
+        antes = self.api("GET", "/auth/me", token=tok)[0]
+        sal = self.api("POST", "/auth/logout", {}, tok)[0]
+        tras = self.api("GET", "/auth/me", token=tok)[0]
+        tok2 = self.login(mail, clave)[1]["token"]
+        viva = self.api("GET", "/auth/me", token=tok2)[0]
+        cambio = self.api("PUT", f"/usuarios/{uid}", {"nombre": "Prueba Encargado", "email": mail, "clave": "OtraClave2026x", "rol": "Encargado", "activo": True}, t)[0]
+        tras_cambio = self.api("GET", "/auth/me", token=tok2)[0]
+        tok3 = self.login(mail, "OtraClave2026x")[1]["token"]
+        self.api("DELETE", f"/usuarios/{uid}", token=t)
+        tras_baja = self.api("GET", "/auth/me", token=tok3)[0]
+        caso("PI-59", "CU01", "Cerrar sesión, cambiar la contraseña o desactivar al usuario invalida el token ya emitido",
+             "me 200; logout 200 y el token queda 401; nuevo login 200; cambio de clave 200 y el token anterior 401; desactivado 401",
+             f"{antes}; {sal}; {tras}; {viva}; {cambio}; {tras_cambio}; {tras_baja}",
+             antes == 200 and sal == 200 and tras == 401 and viva == 200 and cambio == 200 and tras_cambio == 401 and tras_baja == 401)
+
+    def test_pi60_bitacora_inmutable(self):
+        self.api("POST", "/auth/logout", {}, self.login(*self._usuario()[1:])[1]["token"])   # genera eventos de auditoría
+        n0 = consulta_bd("SELECT COUNT(*) FROM evento_bitacora")[0][0]
+        def intento(sql):
+            try:
+                consulta_bd(sql); return "permitido"
+            except Exception as e:
+                return "rechazado" if "inmutable" in str(e) else "error: " + str(e)[:80]
+        upd = intento("UPDATE evento_bitacora SET detalle = 'alterado'")
+        dele = intento("DELETE FROM evento_bitacora")
+        n1 = consulta_bd("SELECT COUNT(*) FROM evento_bitacora")[0][0]
+        caso("PI-60", "CU11", "La bitácora de auditoría es inmutable: la base de datos rechaza modificar o borrar sus eventos",
+             "UPDATE y DELETE directos sobre evento_bitacora rechazados; la cantidad de eventos no cambia",
+             f"update={upd}; delete={dele}; eventos {n0}→{n1}", upd == "rechazado" and dele == "rechazado" and n0 == n1 and n0 > 0)
 
 
 if __name__ == "__main__":

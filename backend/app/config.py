@@ -43,6 +43,8 @@ RETENCION_RESPALDOS_DIAS = 7
 
 CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
 MAX_BODY_BYTES = int(os.getenv("MAX_BODY_BYTES", str(1024 * 1024)))
+CAPTCHA_DESDE = int(os.getenv("CAPTCHA_DESDE", "2"))          # intentos fallidos tras los cuales se exige CAPTCHA (0 = nunca)
+LIMITE_LOGIN_MIN = int(os.getenv("LIMITE_LOGIN_MIN", "30"))  # solicitudes de login por minuto y por IP
 RATE_LIMIT_POR_MIN = int(os.getenv("RATE_LIMIT_POR_MIN", "240"))  # por API Key
 
 BACKUP_DIR = os.getenv("BACKUP_DIR", "./respaldos")

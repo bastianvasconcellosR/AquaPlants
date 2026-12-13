@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-11T21:12:41",
+  "fecha": "2026-12-13T01:20:15",
   "api": [
     {
       "id": "PI-01",
@@ -38,7 +38,7 @@
       "cu": "CU09",
       "descripcion": "Medición válida se guarda con su marca de tiempo y aparece en el histórico",
       "esperado": "201; el histórico trae 1 punto con ese valor y esa marca",
-      "obtenido": "201; total=1 punto=[{'t': '2026-12-12T00:10:35Z', 'v': 6.2}]",
+      "obtenido": "201; total=1 punto=[{'t': '2026-12-13T04:18:02Z', 'v': 6.2}]",
       "estado": "Aprobado"
     },
     {
@@ -46,7 +46,7 @@
       "cu": "CU09",
       "descripcion": "Sin marca de tiempo, el servidor asigna la hora actual",
       "esperado": "marca dentro de los últimos 30 s",
-      "obtenido": "2026-12-12T00:11:35Z",
+      "obtenido": "2026-12-13T04:19:02Z",
       "estado": "Aprobado"
     },
     {
@@ -262,7 +262,7 @@
       "cu": "CU07",
       "descripcion": "CRUD de sistema y cultivo (crear, leer, editar, desactivar) con validaciones",
       "esperado": "201, 200, nombre editado, 201; cultivo con sistema inexistente 422; fecha mal formada 422; baja lógica (el registro permanece con activo=false)",
-      "obtenido": "201, 200, «Sistema 41f07a editado», 201; 422; 422; baja=200 activo=False",
+      "obtenido": "201, 200, «Sistema 9dab66 editado», 201; 422; 422; baja=200 activo=False",
       "estado": "Aprobado"
     },
     {
@@ -318,7 +318,7 @@
       "cu": "CU13",
       "descripcion": "Respaldo manual: se genera, queda en el historial; solo Administrador",
       "esperado": "201 estado Completo con tamaño > 0; aparece en el listado; Supervisor 403",
-      "obtenido": "201 {'id': 1, 'archivo': 'respaldo_20261212_001122.sqlite', 'tamano': 323584, 'estado': 'Completo'}; en listado=True; sup=403",
+      "obtenido": "201 {'id': 1, 'archivo': 'respaldo_20261213_041849.sqlite', 'tamano': 344064, 'estado': 'Completo'}; en listado=True; sup=403",
       "estado": "Aprobado"
     },
     {
@@ -326,7 +326,7 @@
       "cu": "—",
       "descripcion": "Endpoint de salud (usado por el despliegue)",
       "esperado": "200 con base de datos ok",
-      "obtenido": "200 {'estado': 'ok', 'base_de_datos': 'ok', 'hora': '2026-12-12T00:11:22Z', 'version': '1.3.0', 'elaborado_por': 'Bastián Rojas', 'institucion': 'INACAP · Ingeniería Informática · Proyecto Integrado'}",
+      "obtenido": "200 {'estado': 'ok', 'base_de_datos': 'ok', 'hora': '2026-12-13T04:18:49Z', 'version': '1.3.0', 'elaborado_por': 'Bastián Rojas', 'institucion': 'INACAP · Ingeniería Informática · Proyecto Integrado'}",
       "estado": "Aprobado"
     },
     {
@@ -426,6 +426,70 @@
       "estado": "Aprobado"
     },
     {
+      "id": "PI-53",
+      "cu": "CU13",
+      "descripcion": "Falla de un sensor o bomba: el Encargado la reporta, el Técnico la toma, visita el equipo y la cierra con informe",
+      "esperado": "falla de sensor sin id_sensor 422; alta 201; Técnico y Supervisor reciben aviso; Supervisor no puede gestionarla 403; Técnico toma 200, cerrar sin informe 422, cerrar con informe 200; reabrir 409; el Encargado recibe el cierre",
+      "obtenido": "422; 201; técnico +1; sup avisos=3; 403; 200; 422; 200; 409; técnico='Pablo Reyes'",
+      "estado": "Aprobado"
+    },
+    {
+      "id": "PI-54",
+      "cu": "CU13",
+      "descripcion": "Incidencia de producción: llega al Supervisor y, si se escala, también al Administrador; el Técnico no interviene",
+      "esperado": "el Técnico no puede reportarla 403; alta 201 sin aviso al Administrador; al escalar 200 el Administrador recibe aviso; escalar de nuevo 409; el Técnico no la ve ni la cierra; el Supervisor la cierra 200",
+      "obtenido": "403; 201; admin 2→2→3; 200; 409; técnico la ve=False; 403; 200",
+      "estado": "Aprobado"
+    },
+    {
+      "id": "PI-55",
+      "cu": "CU06",
+      "descripcion": "El rol Técnico solo consulta estado, mapa, alertas e incidencias; el Administrador puede crear usuarios Técnico",
+      "esperado": "lecturas permitidas 200; cultivos, usuarios, bitácora y configuración 403; crear sistema 403; alta de usuario Técnico 201",
+      "obtenido": "[200, 200, 200, 200]; [403, 403, 403, 403]; 403; 201",
+      "estado": "Aprobado"
+    },
+    {
+      "id": "PI-56",
+      "cu": "CU01",
+      "descripcion": "Tras 2 intentos fallidos el login exige resolver un CAPTCHA (anti-suplantación); el umbral lo define el Administrador",
+      "esperado": "401, 401 con captcha_requerido; clave correcta sin captcha 428; respuesta errónea 428; token falso 428; respuesta correcta 200; luego entra sin captcha",
+      "obtenido": "401, 401 captcha=True; 428; 428; 428; 200; 200",
+      "estado": "Aprobado"
+    },
+    {
+      "id": "PI-57",
+      "cu": "CU01",
+      "descripcion": "El login limita las solicitudes por minuto y por IP (parámetro del Administrador)",
+      "esperado": "con límite 3 por minuto, al superarlo el login responde 429 aunque la clave sea errónea",
+      "obtenido": "[429, 429, 429, 429, 429]",
+      "estado": "Aprobado"
+    },
+    {
+      "id": "PI-58",
+      "cu": "CU06",
+      "descripcion": "El Supervisor recibe avisos de intentos fallidos y bloqueos y puede desbloquear rápidamente a Encargados y Técnicos",
+      "esperado": "tras 3 fallos: 401×3 y 423; avisos de «intentos repetidos» y «bloqueada» al Supervisor; figura en bloqueados; Encargado 403; desbloquear a un Administrador 403; Supervisor desbloquea 200 y el usuario entra",
+      "obtenido": "[401, 401, 401, 423]; avisos=True; lista=True; 403; 403; 200; 200",
+      "estado": "Aprobado"
+    },
+    {
+      "id": "PI-59",
+      "cu": "CU01",
+      "descripcion": "Cerrar sesión, cambiar la contraseña o desactivar al usuario invalida el token ya emitido",
+      "esperado": "me 200; logout 200 y el token queda 401; nuevo login 200; cambio de clave 200 y el token anterior 401; desactivado 401",
+      "obtenido": "200; 200; 401; 200; 200; 401; 401",
+      "estado": "Aprobado"
+    },
+    {
+      "id": "PI-60",
+      "cu": "CU11",
+      "descripcion": "La bitácora de auditoría es inmutable: la base de datos rechaza modificar o borrar sus eventos",
+      "esperado": "UPDATE y DELETE directos sobre evento_bitacora rechazados; la cantidad de eventos no cambia",
+      "obtenido": "update=rechazado; delete=rechazado; eventos 389→389",
+      "estado": "Aprobado"
+    },
+    {
       "id": "PS-01",
       "cu": "CU01",
       "descripcion": "16 endpoints protegidos sin token",
@@ -486,7 +550,7 @@
       "cu": "CU06",
       "descripcion": "Contraseñas y API Keys no se almacenan ni se devuelven en claro",
       "esperado": "la API no devuelve campos hash/clave/key; BD con hash de contraseñas y SHA-256 de la API Key (no la clave)",
-      "obtenido": "campos filtrados=[]; ejemplo hash=scrypt$wcFkKHX…; hash key len=64",
+      "obtenido": "campos filtrados=[]; ejemplo hash=scrypt$WiZVMR2…; hash key len=64",
       "estado": "Aprobado"
     },
     {
@@ -630,8 +694,8 @@
     {
       "id": "PM-02",
       "descripcion": "Login correcto del Encargado: menú acorde al rol (sin Administración)",
-      "esperado": "ve Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora y Acerca de; no ve Administración ni Informe",
-      "obtenido": "Estado actual, Alertas, Históricos, Mapa, Cultivos, Bitácora, Acerca de",
+      "esperado": "ve Estado, Alertas, Históricos, Mapa, Cultivos, Bitácora, Incidencias, Avisos y Acerca de; no ve Administración ni Informe",
+      "obtenido": "Estado actual, Alertas, Históricos, Mapa, Cultivos, Bitácora, Incidencias, Avisos, Acerca de",
       "estado": "Aprobado",
       "evidencia": ""
     },
@@ -663,7 +727,7 @@
       "id": "PM-06",
       "descripcion": "Histórico: gráfico dibujado con estadísticas; el Encargado no ve «Exportar CSV»",
       "esperado": "canvas con píxeles dibujados, 4 tarjetas de estadísticas y sin botón CSV",
-      "obtenido": "píxeles=175114, csv visible=false",
+      "obtenido": "píxeles=175105, csv visible=false",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-06-historico.png"
     },
@@ -679,7 +743,7 @@
       "id": "PM-08",
       "descripcion": "Pérdida de conexión del navegador con la API: aviso claro, sin pantalla en blanco",
       "esperado": "mensaje «Sin conexión con el servidor…» y/o error legible",
-      "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (11-12-26, 9:11:52 p. m.). Reintentando…",
+      "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (13-12-26, 1:19:21 a. m.). Reintentando…",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-08-sin-conexion.png"
     },
@@ -711,7 +775,7 @@
       "id": "PM-12",
       "descripcion": "Respaldo manual desde la UI",
       "esperado": "aparece una fila «manual» con estado Completo",
-      "obtenido": " 11-12-26, 9:11:56 p. m.manualrespaldo_20261212_001156.sqlite323584Completo ",
+      "obtenido": " 13-12-26, 1:19:25 a. m.manualrespaldo_20261213_041925.sqlite344064Completo ",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-12-respaldos.png"
     },
@@ -727,7 +791,7 @@
       "id": "PM-15",
       "descripcion": "Informe de gestión visible desde la interfaz (Administrador/Supervisor)",
       "esperado": "aparecen resumen ejecutivo, variables, desempeño por dispositivo y alertas",
-      "obtenido": "Período: 10-12-26, 9:11:58 p. m. a 11-12-26, 9:11:58 p. m. · Generado por Administrador el 11-12-26, 9:11:58 p",
+      "obtenido": "Período: 12-12-26, 1:19:27 a. m. a 13-12-26, 1:19:27 a. m. · Generado por Administrador el 13-12-26, 1:19:27 a",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-15-informe-gestion.png"
     },
@@ -764,6 +828,22 @@
       "evidencia": "docs/evidencias/pm-19-acerca-de.png"
     },
     {
+      "id": "PM-20",
+      "descripcion": "Incidencia de equipo: el Encargado reporta una falla y el Técnico la toma y la cierra con informe",
+      "esperado": "el Técnico ve un menú reducido con avisos; la incidencia pasa de Abierta a Cerrada con su nombre y el informe",
+      "obtenido": "Encargado: FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme d | menú técnico: Estado actual, Alertas, Mapa, Incidencias, Avisos (1), Acerca de | FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme de cierre 13-12-26, 1:19:29 a. ",
+      "estado": "Aprobado",
+      "evidencia": "docs/evidencias/pm-20-incidencia-tecnico.png"
+    },
+    {
+      "id": "PM-21",
+      "descripcion": "Tras dos intentos fallidos el login pide un CAPTCHA y con la respuesta correcta permite entrar",
+      "esperado": "aparece la verificación aritmética, el ingreso con la respuesta correcta funciona y el Supervisor ve la vista Bloqueos",
+      "obtenido": "captcha=true «¿Cuánto es 4 + 1?»",
+      "estado": "Aprobado",
+      "evidencia": "docs/evidencias/pm-21-captcha-login.png"
+    },
+    {
       "id": "PM-14",
       "descripcion": "Accesibilidad básica del login: orden de tabulación y campos etiquetados",
       "esperado": "Tab recorre correo → contraseña; ambos inputs dentro de <label>",
@@ -781,19 +861,19 @@
     "detalle_errores": [],
     "ingesta": {
       "n": 4000,
-      "media_ms": 41.6,
-      "p50_ms": 8.4,
-      "p95_ms": 198.9,
-      "p99_ms": 275.9,
-      "max_ms": 580.0
+      "media_ms": 53.1,
+      "p50_ms": 12.5,
+      "p95_ms": 239.4,
+      "p99_ms": 382.1,
+      "max_ms": 606.5
     },
     "dashboard": {
       "n": 400,
-      "media_ms": 83.5,
-      "p50_ms": 85.6,
-      "p95_ms": 111.3,
-      "p99_ms": 128.5,
-      "max_ms": 134.4
+      "media_ms": 91.6,
+      "p50_ms": 91.4,
+      "p95_ms": 129.0,
+      "p99_ms": 139.0,
+      "max_ms": 146.4
     },
     "cumple": true
   }

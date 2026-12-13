@@ -20,6 +20,7 @@ JWT_SECRET = "secreto-solo-para-pruebas-0123456789"
 ADMIN_EMAIL, ADMIN_PASS = "admin@aquaplants.cl", "AdminPruebas2026"
 SUP = ("supervisor@aquaplants.cl", "Super2026aq")
 ENC = ("encargado@aquaplants.cl", "Cultivo2026aq")
+TEC = ("tecnico@aquaplants.cl", "Tecnico2026aq")
 OFFLINE_S = 3
 
 REGISTRO = []  # casos ejecutados: id, cu, descripcion, esperado, obtenido, estado
@@ -44,7 +45,7 @@ class Servidor:
         self.url = f"http://127.0.0.1:{self.puerto}"
         env = {**os.environ, "DATABASE_URL": os.getenv("TEST_DATABASE_URL", f"sqlite:///{self.dir}/t.db"), "JWT_SECRET": JWT_SECRET,
                "ADMIN_PASSWORD": ADMIN_PASS, "BACKUP_DIR": f"{self.dir}/respaldos", "BACKUP_AUTO": "0",
-               "OFFLINE_SEGUNDOS": str(OFFLINE_S), "MONITOR_SEGUNDOS": "1", "SEED_DEMO": "1", "APP_ENV": "test", **(extra_env or {})}
+               "OFFLINE_SEGUNDOS": str(OFFLINE_S), "MONITOR_SEGUNDOS": "1", "SEED_DEMO": "1", "APP_ENV": "test", "LIMITE_LOGIN_MIN": "600", "CAPTCHA_DESDE": "0", **(extra_env or {})}
         self.log = open(f"{self.dir}/server.log", "w")
         self.proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.app.main:app", "--port", str(self.puerto),
                                       "--log-level", "warning"], cwd=RAIZ, env=env, stdout=self.log, stderr=self.log)
@@ -105,7 +106,7 @@ class Base(unittest.TestCase):
         return st, js
 
     def token(self, quien):
-        email, clave = {"admin": (ADMIN_EMAIL, ADMIN_PASS), "sup": SUP, "enc": ENC}[quien]
+        email, clave = {"admin": (ADMIN_EMAIL, ADMIN_PASS), "sup": SUP, "enc": ENC, "tec": TEC}[quien]
         if quien not in Base._tokens:
             st, js = self.login(email, clave)
             assert st == 200, f"login {quien}: {st} {js}"

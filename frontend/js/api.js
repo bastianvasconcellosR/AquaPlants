@@ -30,7 +30,7 @@ const API = (() => {
       let msg = (datos && datos.error) || ('Error ' + r.status);
       if (datos && datos.detalles) msg += ': ' + datos.detalles.map(d => d.campo + ' – ' + d.mensaje).join('; ');
       const err = new Error(msg);
-      err.status = r.status;
+      err.status = r.status; err.datos = datos;
       throw err;
     }
     return datos;

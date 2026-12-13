@@ -9,15 +9,18 @@ Motor de producción: **PostgreSQL 16**. Para desarrollo y pruebas locales la mi
 | Tabla | Propósito | Claves y restricciones principales |
 |---|---|---|
 | `rol` | Roles del sistema | PK `id`; `nombre` único |
-| `usuario` | Cuentas | PK; `email` único; FK `id_rol` (RESTRICT); contador de intentos y `bloqueado_hasta` |
+| `usuario` | Cuentas | PK; `email` único; FK `id_rol` (RESTRICT); contador de intentos, `bloqueado_hasta` y `token_version` (revoca sesiones al cerrar sesión, cambiar la clave o desactivar) |
 | `sistema` | Instalación física | PK; `nombre` único |
 | `cultivo` | Cultivo de un sistema | PK; FK `id_sistema` |
-| `dispositivo` | Controlador AquaBrain | PK; `codigo` único; FK `id_sistema`; `hash_api_key` (SHA-256) |
-| `sensor` | Variable medida por un dispositivo | PK; FK `id_dispositivo`; **único (id_dispositivo, variable)** |
+| `dispositivo` | Controlador AquaBrain | PK; `codigo` único; FK `id_sistema`; `hash_api_key` (SHA-256); `latitud`, `longitud` y `posicion_actualizada` (GPS) |
+| `sensor` | Variable medida por un dispositivo | PK; FK `id_dispositivo`; **único (id_dispositivo, variable)**; `puerto` (jack 1 a 6 de los sensores externos, único por dispositivo) |
 | `medicion` | Lectura | PK; FK `id_sensor`; **único (id_sensor, marca_tiempo)** |
 | `umbral` | Rango aceptable por variable y sistema | PK; FK `id_sistema`; único (id_sistema, variable); `CHECK minimo < maximo` |
 | `alerta` | Desviación o desconexión | PK; FK dispositivo/sensor/medición/usuario; `CHECK` de estado (`Pendiente`, `En proceso`, `Resuelta`) y de tipo |
-| `evento_bitacora` | Bitácora agrícola y auditoría | PK; FK usuario/cultivo; `CHECK` de categoría |
+| `evento_bitacora` | Bitácora agrícola y auditoría | PK; FK usuario/cultivo; `CHECK` de categoría; **inmutable**: un *trigger* rechaza `UPDATE` y `DELETE` |
+| `incidencia` | Fallas de equipo (sensor, bomba, dispositivo) e incidencias de producción | PK; FK dispositivo/sensor/cultivo/usuarios; `CHECK` de tipo (`falla_equipo`, `produccion`) y estado (`Abierta`, `En visita`, `Cerrada`); `escalada`; informe de la visita |
+| `notificacion` | Avisos por usuario (incidencias, bloqueos e intentos fallidos) | PK; FK `id_usuario`; `leida` |
+| `configuracion` | Parámetros de seguridad definidos por el Administrador (intentos, bloqueo, CAPTCHA, límite de login) | PK `clave` |
 | `respaldo` | Historial de respaldos | PK; FK usuario |
 
 Todas las claves foráneas usan `ON DELETE RESTRICT` y los registros no se borran: se **desactivan** (`activo = false`),
@@ -44,8 +47,10 @@ de modo que el histórico y la trazabilidad nunca quedan huérfanos.
 | `ix_sensor_dispositivo`, `ix_dispositivo_sistema`, `ix_cultivo_sistema`, `ix_alerta_sensor` | Las claves foráneas no se indexan solas en PostgreSQL; evitan recorridos completos en JOIN y en verificaciones de integridad | — |
 | `ux_alerta_abierta_umbral`, `ux_alerta_abierta_desconexion` (únicos parciales) | Garantizan **a nivel de base de datos** una sola alerta abierta por sensor (umbral) y por dispositivo (desconexión), incluso con solicitudes simultáneas | Comprobado en PostgreSQL y por la prueba PI-43 |
 | `ix_bitacora_creado` (categoria, creado_en) | Listados de bitácora/auditoría por categoría y fecha | — |
+| `ux_sensor_puerto` (id_dispositivo, puerto) parcial | Un puerto jack no puede tener dos sensores externos | PI-51 |
+| `ix_incidencia_estado` (estado, creada_en), `ix_notificacion_destino` (id_usuario, leida, creada_en) | Listado de incidencias por estado y avisos no leídos de cada usuario | — |
 
-Los planes de ejecución completos están en `docs/evidencias/postgres_validacion.txt`.
+Los planes de ejecución completos están en `docs/evidencias/postgres_validacion.txt`. Para medir los mismos planes (con y sin índices) y la latencia contra la base real de Render o Cloud SQL se usa `tools/prueba_rendimiento_pg.py` (ver `docs/PRUEBAS_RENDIMIENTO_PG.md`).
 
 ## Validación realizada
 

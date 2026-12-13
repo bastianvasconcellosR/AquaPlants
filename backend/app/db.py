@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS usuario (
     activo              BOOLEAN NOT NULL DEFAULT TRUE,
     intentos_fallidos   INTEGER NOT NULL DEFAULT 0,
     bloqueado_hasta     {ts},
+    token_version       INTEGER NOT NULL DEFAULT 0,
     creado_en           {ts} NOT NULL
 );
 
@@ -160,6 +161,35 @@ CREATE TABLE IF NOT EXISTS configuracion (
     actualizado_en {ts}
 );
 
+CREATE TABLE IF NOT EXISTS incidencia (
+    id              {pk},
+    tipo            VARCHAR(12) NOT NULL,
+    componente      VARCHAR(20) NOT NULL,
+    id_dispositivo  INTEGER REFERENCES dispositivo(id) ON DELETE RESTRICT,
+    id_sensor       INTEGER REFERENCES sensor(id) ON DELETE RESTRICT,
+    id_cultivo      INTEGER REFERENCES cultivo(id) ON DELETE RESTRICT,
+    descripcion     VARCHAR(500) NOT NULL,
+    estado          VARCHAR(12) NOT NULL DEFAULT 'Abierta',
+    escalada        BOOLEAN NOT NULL DEFAULT FALSE,
+    id_reporta      INTEGER NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+    id_tecnico      INTEGER REFERENCES usuario(id) ON DELETE RESTRICT,
+    informe_visita  VARCHAR(500),
+    creada_en       {ts} NOT NULL,
+    actualizada_en  {ts},
+    cerrada_en      {ts},
+    CONSTRAINT ck_incidencia_tipo CHECK (tipo IN ('falla_equipo','produccion')),
+    CONSTRAINT ck_incidencia_estado CHECK (estado IN ('Abierta','En visita','Cerrada'))
+);
+
+CREATE TABLE IF NOT EXISTS notificacion (
+    id          {pk},
+    id_usuario  INTEGER NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
+    tipo        VARCHAR(20) NOT NULL,
+    mensaje     VARCHAR(255) NOT NULL,
+    creada_en   {ts} NOT NULL,
+    leida       BOOLEAN NOT NULL DEFAULT FALSE
+);
+
 CREATE TABLE IF NOT EXISTS respaldo (
     id          {pk},
     archivo     VARCHAR(200),
@@ -179,6 +209,8 @@ CREATE INDEX IF NOT EXISTS ix_cultivo_sistema ON cultivo (id_sistema);
 CREATE INDEX IF NOT EXISTS ix_alerta_sensor ON alerta (id_sensor);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_alerta_abierta_umbral ON alerta (id_sensor) WHERE tipo = 'umbral' AND estado <> 'Resuelta';
 CREATE UNIQUE INDEX IF NOT EXISTS ux_alerta_abierta_desconexion ON alerta (id_dispositivo) WHERE tipo = 'desconexion' AND estado <> 'Resuelta';
+CREATE INDEX IF NOT EXISTS ix_incidencia_estado ON incidencia (estado, creada_en);
+CREATE INDEX IF NOT EXISTS ix_notificacion_destino ON notificacion (id_usuario, leida, creada_en);
 CREATE INDEX IF NOT EXISTS ix_bitacora_creado ON evento_bitacora (categoria, creado_en);
 """
 
@@ -282,7 +314,7 @@ def db_path_sqlite() -> str:
 
 
 # ----------------------------------------------------------------- inicialización
-ROLES = ["Administrador", "Supervisor", "Encargado"]
+ROLES = ["Administrador", "Supervisor", "Encargado", "Técnico"]
 
 
 def _migrar(cur):
@@ -291,7 +323,7 @@ def _migrar(cur):
     ts = "TIMESTAMPTZ" if config.IS_PG else "TEXT"
     nuevas = [("cultivo", "id_encargado", "INTEGER REFERENCES usuario(id)" + (" ON DELETE RESTRICT" if config.IS_PG else "")),
               ("dispositivo", "latitud", real), ("dispositivo", "longitud", real), ("dispositivo", "posicion_actualizada", ts),
-              ("sensor", "puerto", "INTEGER")]
+              ("sensor", "puerto", "INTEGER"), ("usuario", "token_version", "INTEGER NOT NULL DEFAULT 0")]
     for tabla, col, tipo in nuevas:
         if config.IS_PG:
             cur.execute(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {col} {tipo}")
@@ -315,6 +347,19 @@ def _migrar(cur):
                 usados[did].add(libres[0])
                 cur.execute(f"UPDATE sensor SET puerto = {ph} WHERE id = {ph}", (libres[0], sid))
     cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_sensor_puerto ON sensor (id_dispositivo, puerto) WHERE puerto IS NOT NULL")
+    _bitacora_inmutable(cur)
+
+
+def _bitacora_inmutable(cur):
+    """La bitácora es un registro de solo anexado: la propia base rechaza UPDATE y DELETE sobre evento_bitacora."""
+    msg = "evento_bitacora es inmutable: no admite UPDATE ni DELETE"
+    if config.IS_PG:
+        cur.execute(f"CREATE OR REPLACE FUNCTION aq_bitacora_inmutable() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION '{msg}'; END; $$ LANGUAGE plpgsql")
+        cur.execute("DROP TRIGGER IF EXISTS tg_bitacora_inmutable ON evento_bitacora")
+        cur.execute("CREATE TRIGGER tg_bitacora_inmutable BEFORE UPDATE OR DELETE ON evento_bitacora FOR EACH ROW EXECUTE FUNCTION aq_bitacora_inmutable()")
+    else:
+        for op in ("UPDATE", "DELETE"):
+            cur.execute(f"CREATE TRIGGER IF NOT EXISTS tg_bitacora_no_{op.lower()} BEFORE {op} ON evento_bitacora BEGIN SELECT RAISE(ABORT, '{msg}'); END")
 
 
 def init_db():

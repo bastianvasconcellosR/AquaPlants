@@ -64,6 +64,7 @@ def crear_token(usuario: dict, rol: str) -> str:
     payload = {
         "sub": str(usuario["id"]),
         "rol": rol,
+        "tv": int(usuario.get("token_version") or 0),   # versión de sesión: cerrar sesión o cambiar la clave la invalida
         "iat": int(ahora.timestamp()),
         "exp": int((ahora + timedelta(minutes=config.JWT_MINUTOS)).timestamp()),
     }
@@ -72,6 +73,53 @@ def crear_token(usuario: dict, rol: str) -> str:
 
 def leer_token(token: str):
     return jwt.decode(token, config.JWT_SECRET, algorithms=[config.JWT_ALG])
+
+
+# ---------------------------------------------------------------- CAPTCHA propio (sin servicios externos)
+def crear_captcha():
+    a, b = secrets.randbelow(9) + 1, secrets.randbelow(9) + 1
+    cuerpo = base64.urlsafe_b64encode(f"{a + b}:{int(time.time()) + 300}".encode()).decode()
+    firma = hmac.new(config.JWT_SECRET.encode(), cuerpo.encode(), hashlib.sha256).hexdigest()[:32]
+    return {"captcha_token": f"{cuerpo}.{firma}", "pregunta": f"¿Cuánto es {a} + {b}?"}
+
+
+def verificar_captcha(token, respuesta) -> bool:
+    try:
+        cuerpo, firma = (token or "").split(".", 1)
+        esperada = hmac.new(config.JWT_SECRET.encode(), cuerpo.encode(), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(firma, esperada):
+            return False
+        suma, vence = base64.urlsafe_b64decode(cuerpo.encode()).decode().split(":")
+        return int(vence) >= time.time() and (respuesta or "").strip() == suma
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------- fallos de login recientes (para exigir CAPTCHA y limitar por IP)
+_fallos: dict = {}
+
+
+def fallos_recientes(email: str) -> int:
+    desde = time.time() - 900
+    _fallos[email] = [t for t in _fallos.get(email, []) if t > desde]
+    return len(_fallos[email])
+
+
+def registrar_fallo(email: str):
+    fallos_recientes(email)
+    _fallos[email].append(time.time())
+
+
+def limpiar_fallos(email: str):
+    _fallos.pop(email, None)
+
+
+def excede_tasa_login(ip: str, limite: int) -> bool:
+    ahora = time.time()
+    marcas = [t for t in _ventanas.get("login" + ip, []) if t > ahora - 60]
+    marcas.append(ahora)
+    _ventanas["login" + ip] = marcas
+    return len(marcas) > limite
 
 
 # ---------------------------------------------------------------- API Key
@@ -146,6 +194,8 @@ def requiere(*roles, dispositivo=False):
                 )
             if not u or not u["activo"]:
                 return error(401, "Usuario inexistente o desactivado")
+            if int(datos.get("tv", 0)) != int(u.get("token_version") or 0):
+                return error(401, "La sesión ya no es válida; inicie sesión nuevamente")
             if roles and u["rol"] not in roles:
                 return error(403, "Su rol no tiene permiso para esta acción")
             request.state.usuario = u

@@ -15,6 +15,7 @@ from . import config, db, security
 DEMO_CLAVES = {
     "supervisor@aquaplants.cl": ("Supervisor", "Super2026aq", "Marcela Soto"),
     "encargado@aquaplants.cl": ("Encargado", "Cultivo2026aq", "Diego Fuentes"),
+    "tecnico@aquaplants.cl": ("Técnico", "Tecnico2026aq", "Pablo Reyes"),
 }
 
 
