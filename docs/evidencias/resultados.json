@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-13T01:20:15",
+  "fecha": "2026-12-13T09:58:18",
   "api": [
     {
       "id": "PI-01",
@@ -38,7 +38,7 @@
       "cu": "CU09",
       "descripcion": "Medición válida se guarda con su marca de tiempo y aparece en el histórico",
       "esperado": "201; el histórico trae 1 punto con ese valor y esa marca",
-      "obtenido": "201; total=1 punto=[{'t': '2026-12-13T04:18:02Z', 'v': 6.2}]",
+      "obtenido": "201; total=1 punto=[{'t': '2026-12-13T12:56:09Z', 'v': 6.2}]",
       "estado": "Aprobado"
     },
     {
@@ -46,7 +46,7 @@
       "cu": "CU09",
       "descripcion": "Sin marca de tiempo, el servidor asigna la hora actual",
       "esperado": "marca dentro de los últimos 30 s",
-      "obtenido": "2026-12-13T04:19:02Z",
+      "obtenido": "2026-12-13T12:57:09Z",
       "estado": "Aprobado"
     },
     {
@@ -262,7 +262,7 @@
       "cu": "CU07",
       "descripcion": "CRUD de sistema y cultivo (crear, leer, editar, desactivar) con validaciones",
       "esperado": "201, 200, nombre editado, 201; cultivo con sistema inexistente 422; fecha mal formada 422; baja lógica (el registro permanece con activo=false)",
-      "obtenido": "201, 200, «Sistema 9dab66 editado», 201; 422; 422; baja=200 activo=False",
+      "obtenido": "201, 200, «Sistema 3f3d9c editado», 201; 422; 422; baja=200 activo=False",
       "estado": "Aprobado"
     },
     {
@@ -318,7 +318,7 @@
       "cu": "CU13",
       "descripcion": "Respaldo manual: se genera, queda en el historial; solo Administrador",
       "esperado": "201 estado Completo con tamaño > 0; aparece en el listado; Supervisor 403",
-      "obtenido": "201 {'id': 1, 'archivo': 'respaldo_20261213_041849.sqlite', 'tamano': 344064, 'estado': 'Completo'}; en listado=True; sup=403",
+      "obtenido": "201 {'id': 1, 'archivo': 'respaldo_20261213_125657.sqlite', 'tamano': 344064, 'estado': 'Completo'}; en listado=True; sup=403",
       "estado": "Aprobado"
     },
     {
@@ -326,7 +326,7 @@
       "cu": "—",
       "descripcion": "Endpoint de salud (usado por el despliegue)",
       "esperado": "200 con base de datos ok",
-      "obtenido": "200 {'estado': 'ok', 'base_de_datos': 'ok', 'hora': '2026-12-13T04:18:49Z', 'version': '1.3.0', 'elaborado_por': 'Bastián Rojas', 'institucion': 'INACAP · Ingeniería Informática · Proyecto Integrado'}",
+      "obtenido": "200 {'estado': 'ok', 'base_de_datos': 'ok', 'hora': '2026-12-13T12:56:57Z', 'version': '1.3.0', 'elaborado_por': 'Bastián Rojas', 'institucion': 'INACAP · Ingeniería Informática · Proyecto Integrado'}",
       "estado": "Aprobado"
     },
     {
@@ -367,14 +367,6 @@
       "descripcion": "Informe de gestión: resumen, variables y alertas del período; solo Admin/Supervisor",
       "esperado": "Supervisor 200 con ≥3 mediciones de pH, ≥1 fuera de rango y ≥1 alerta; Encargado 403; sin token 401; rango invertido 422",
       "obtenido": "200 mediciones=67 pH n=19 fuera=1 alertas=2; enc=403; sin=401; mal=422",
-      "estado": "Aprobado"
-    },
-    {
-      "id": "PI-46",
-      "cu": "CU07",
-      "descripcion": "El Supervisor asigna un encargado a un cultivo (y puede quitarlo); el Encargado no puede; solo usuarios con rol Encargado",
-      "esperado": "200; el cultivo muestra al encargado; Encargado 403; asignar a un Supervisor 422; quitar 200 y queda sin encargado",
-      "obtenido": "200; encargado='Prueba Encargado'; 403; 422; 200; después=None",
       "estado": "Aprobado"
     },
     {
@@ -490,6 +482,14 @@
       "estado": "Aprobado"
     },
     {
+      "id": "PI-61",
+      "cu": "CU07",
+      "descripcion": "El Supervisor asigna un encargado a un cultivo (y puede quitarlo); el Encargado no puede; solo usuarios con rol Encargado",
+      "esperado": "200; el cultivo muestra al encargado; Encargado 403; asignar a un Supervisor 422; quitar 200 y queda sin encargado",
+      "obtenido": "200; encargado='Prueba Encargado'; 403; 422; 200; después=None",
+      "estado": "Aprobado"
+    },
+    {
       "id": "PS-01",
       "cu": "CU01",
       "descripcion": "16 endpoints protegidos sin token",
@@ -550,7 +550,7 @@
       "cu": "CU06",
       "descripcion": "Contraseñas y API Keys no se almacenan ni se devuelven en claro",
       "esperado": "la API no devuelve campos hash/clave/key; BD con hash de contraseñas y SHA-256 de la API Key (no la clave)",
-      "obtenido": "campos filtrados=[]; ejemplo hash=scrypt$WiZVMR2…; hash key len=64",
+      "obtenido": "campos filtrados=[]; ejemplo hash=scrypt$zac/ymN…; hash key len=64",
       "estado": "Aprobado"
     },
     {
@@ -727,7 +727,7 @@
       "id": "PM-06",
       "descripcion": "Histórico: gráfico dibujado con estadísticas; el Encargado no ve «Exportar CSV»",
       "esperado": "canvas con píxeles dibujados, 4 tarjetas de estadísticas y sin botón CSV",
-      "obtenido": "píxeles=175105, csv visible=false",
+      "obtenido": "píxeles=175169, csv visible=false",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-06-historico.png"
     },
@@ -743,7 +743,7 @@
       "id": "PM-08",
       "descripcion": "Pérdida de conexión del navegador con la API: aviso claro, sin pantalla en blanco",
       "esperado": "mensaje «Sin conexión con el servidor…» y/o error legible",
-      "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (13-12-26, 1:19:21 a. m.). Reintentando…",
+      "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (13-12-26, 9:57:25 a. m.). Reintentando…",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-08-sin-conexion.png"
     },
@@ -775,7 +775,7 @@
       "id": "PM-12",
       "descripcion": "Respaldo manual desde la UI",
       "esperado": "aparece una fila «manual» con estado Completo",
-      "obtenido": " 13-12-26, 1:19:25 a. m.manualrespaldo_20261213_041925.sqlite344064Completo ",
+      "obtenido": " 13-12-26, 9:57:29 a. m.manualrespaldo_20261213_125729.sqlite344064Completo ",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-12-respaldos.png"
     },
@@ -791,7 +791,7 @@
       "id": "PM-15",
       "descripcion": "Informe de gestión visible desde la interfaz (Administrador/Supervisor)",
       "esperado": "aparecen resumen ejecutivo, variables, desempeño por dispositivo y alertas",
-      "obtenido": "Período: 12-12-26, 1:19:27 a. m. a 13-12-26, 1:19:27 a. m. · Generado por Administrador el 13-12-26, 1:19:27 a",
+      "obtenido": "Período: 12-12-26, 9:57:31 a. m. a 13-12-26, 9:57:31 a. m. · Generado por Administrador el 13-12-26, 9:57:31 a",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-15-informe-gestion.png"
     },
@@ -831,7 +831,7 @@
       "id": "PM-20",
       "descripcion": "Incidencia de equipo: el Encargado reporta una falla y el Técnico la toma y la cierra con informe",
       "esperado": "el Técnico ve un menú reducido con avisos; la incidencia pasa de Abierta a Cerrada con su nombre y el informe",
-      "obtenido": "Encargado: FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme d | menú técnico: Estado actual, Alertas, Mapa, Incidencias, Avisos (1), Acerca de | FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme de cierre 13-12-26, 1:19:29 a. ",
+      "obtenido": "Encargado: FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme d | menú técnico: Estado actual, Alertas, Mapa, Incidencias, Avisos (1), Acerca de | FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme de cierre 13-12-26, 9:57:33 a. ",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-20-incidencia-tecnico.png"
     },
@@ -839,7 +839,7 @@
       "id": "PM-21",
       "descripcion": "Tras dos intentos fallidos el login pide un CAPTCHA y con la respuesta correcta permite entrar",
       "esperado": "aparece la verificación aritmética, el ingreso con la respuesta correcta funciona y el Supervisor ve la vista Bloqueos",
-      "obtenido": "captcha=true «¿Cuánto es 4 + 1?»",
+      "obtenido": "captcha=true «¿Cuánto es 3 + 6?»",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-21-captcha-login.png"
     },
@@ -861,19 +861,19 @@
     "detalle_errores": [],
     "ingesta": {
       "n": 4000,
-      "media_ms": 53.1,
-      "p50_ms": 12.5,
-      "p95_ms": 239.4,
-      "p99_ms": 382.1,
-      "max_ms": 606.5
+      "media_ms": 35.5,
+      "p50_ms": 7.2,
+      "p95_ms": 159.1,
+      "p99_ms": 251.2,
+      "max_ms": 462.0
     },
     "dashboard": {
       "n": 400,
-      "media_ms": 91.6,
-      "p50_ms": 91.4,
-      "p95_ms": 129.0,
-      "p99_ms": 139.0,
-      "max_ms": 146.4
+      "media_ms": 69.8,
+      "p50_ms": 73.7,
+      "p95_ms": 93.9,
+      "p99_ms": 102.9,
+      "max_ms": 106.6
     },
     "cumple": true
   }

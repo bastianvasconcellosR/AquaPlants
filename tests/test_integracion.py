@@ -481,7 +481,7 @@ class Retroalimentacion(Base):
         no_enc = self.api("PUT", f"/cultivos/{c['id']}/encargado", {"id_encargado": aid}, sup)[0]
         quitar = self.api("PUT", f"/cultivos/{c['id']}/encargado", {"id_encargado": None}, sup)[0]
         _, uno2 = self.api("GET", f"/cultivos/{c['id']}", token=enc)
-        caso("PI-46", "CU07", "El Supervisor asigna un encargado a un cultivo (y puede quitarlo); el Encargado no puede; solo usuarios con rol Encargado",
+        caso("PI-61", "CU07", "El Supervisor asigna un encargado a un cultivo (y puede quitarlo); el Encargado no puede; solo usuarios con rol Encargado",
              "200; el cultivo muestra al encargado; Encargado 403; asignar a un Supervisor 422; quitar 200 y queda sin encargado",
              f"{ok}; encargado={uno.get('encargado')!r}; {prohibido}; {no_enc}; {quitar}; después={uno2.get('id_encargado')}",
              ok == 200 and uno["id_encargado"] == uid and prohibido == 403 and no_enc == 422 and quitar == 200 and uno2["id_encargado"] is None)
