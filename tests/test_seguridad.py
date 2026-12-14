@@ -1,4 +1,5 @@
 """Pruebas de seguridad (PS): autenticación, autorización por rol, inyección, cabeceras y abuso."""
+import urllib.error
 import base64
 import json
 import urllib.parse
@@ -111,7 +112,13 @@ class Seguridad(Base):
 
     def test_ps09_cuerpo_grande(self):
         e = self.entorno()
-        st, _, _, _ = http(self.url + "/mediciones", "POST", raw=b"{" + b'"a":"' + b"x" * (1024 * 1024 + 10) + b'"}', key=e["key"], headers={"Content-Type": "application/json"})
+        st = None
+        for _ in range(3):   # el servidor puede cortar la conexión (rotura de tubería) antes de que el cliente termine de enviar 1 MB
+            try:
+                st, _, _, _ = http(self.url + "/mediciones", "POST", raw=b"{" + b'"a":"' + b"x" * (1024 * 1024 + 10) + b'"}', key=e["key"], headers={"Content-Type": "application/json"})
+                break
+            except (BrokenPipeError, ConnectionResetError, urllib.error.URLError):
+                continue
         caso("PS-09", "CU09", "Cuerpo de solicitud mayor a 1 MB", "413", f"{st}", st == 413)
 
     def test_ps10_json_malformado(self):
