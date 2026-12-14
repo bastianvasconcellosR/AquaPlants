@@ -34,8 +34,8 @@ PERFIL = {  # variable: (centro, amplitud de oscilación normal, dispositivo)
 PERFIL_GENERICO = {**PERFIL["AB-001"], **PERFIL["AB-002"],   # dispositivos creados por el usuario: se envía cada variable que tenga registrada
                    "nivel_liquido": (45.0, 4.0), "temperatura_ambiente": (24.0, 2.0),
                    "nitrogeno_agua": (120.0, 15.0), "oxigeno_disuelto": (8.0, 0.8)}
-POSICIONES = {"AB-001": (-33.4372, -70.6506), "AB-002": (-33.4489, -70.6693), "AB-003": (-33.6830, -71.2150),
-              "AB-004": (-33.6842, -71.2139), "AB-005": (-33.4489, -70.6693)}   # GPS fijo de cada AquaBrain de la demostración
+POSICIONES = {"AB-001": (-33.4378, -70.6504), "AB-002": (-33.4290, -70.6107), "AB-003": (-33.4440, -70.5340),
+              "AB-004": (-33.4569, -70.5976), "AB-005": (-33.4489, -70.6693)}   # GPS fijo de cada AquaBrain de la demostración
 ESCENARIOS = {
     "normal": {},
     "ph_alto": {"ph": 7.9},
@@ -98,7 +98,7 @@ def llamar(url, metodo, ruta, cuerpo=None, token=None, timeout=60):
         return 0, {"error": "sin respuesta del servidor (" + type(e).__name__ + ")"}
 
 
-def claves_de_todos(url, email, clave):
+def claves_de_todos(url, email, clave, minimo=5):
     """Modo --todos: inicia sesión como Administrador y obtiene una clave nueva para cada dispositivo activo.
     Ojo: regenerar revoca la clave anterior de cada dispositivo."""
     st, js = llamar(url, "POST", "/auth/login", {"email": email, "clave": clave})
@@ -106,6 +106,17 @@ def claves_de_todos(url, email, clave):
         raise SystemExit(f"No se pudo iniciar sesión como {email}: HTTP {st} {js}")
     token = js["token"]
     claves = {}
+    lista = llamar(url, "GET", "/dispositivos", token=token)[1] or []
+    existentes = {d["codigo"] for d in lista}
+    sistemas = llamar(url, "GET", "/sistemas", token=token)[1] or []
+    for n in range(1, minimo + 1):      # completa la flota de la demostración (AB-001..AB-00N) si faltan dispositivos
+        cod = f"AB-{n:03d}"
+        if cod in existentes or not sistemas:
+            continue
+        la, lo = posicion(cod)
+        st, r = llamar(url, "POST", "/dispositivos", {"id_sistema": sistemas[(n - 1) % len(sistemas)]["id"], "codigo": cod,
+                       "nombre": f"AquaBrain {cod}", "variables": list(PERFIL_GENERICO), "latitud": la, "longitud": lo}, token=token)
+        print(f"  {cod}: creado" if st in (200, 201) else f"  {cod}: no se pudo crear (HTTP {st} {r})")
     for d in (llamar(url, "GET", "/dispositivos", token=token)[1] or []):
         if not d.get("activo", True):
             continue
@@ -144,6 +155,7 @@ def main():
     ap.add_argument("--ciclos", type=int, default=0, help="0 = infinito")
     ap.add_argument("--prob", type=float, default=0.03, help="escenario aleatorio: probabilidad por ciclo y variable de iniciar una anomalía (por defecto 0.03)")
     ap.add_argument("--todos", action="store_true", help="obtiene una clave nueva para TODOS los dispositivos (requiere --admin-clave) y los simula a todos; revoca las claves anteriores")
+    ap.add_argument("--minimo", type=int, default=5, help="con --todos: crea los AB-00N que falten hasta completar N dispositivos (por defecto 5)")
     ap.add_argument("--admin-email", default="admin@aquaplants.cl")
     ap.add_argument("--admin-clave", help="contraseña del Administrador (solo para --todos)")
     ap.add_argument("--archivo-corte", default="corte.txt", help="corte manual: si este archivo existe, los dispositivos que nombra (o todos si está vacío) quedan sin red hasta que se borre (por defecto corte.txt)")
@@ -159,7 +171,7 @@ def main():
     if a.todos:
         if not a.admin_clave:
             ap.error("--todos necesita --admin-clave")
-        claves.update(claves_de_todos(a.url.rstrip("/"), a.admin_email, a.admin_clave))
+        claves.update(claves_de_todos(a.url.rstrip("/"), a.admin_email, a.admin_clave, a.minimo))
         print("Dispositivos simulados:", ", ".join(sorted(claves)))
     if not claves:
         ap.error("falta al menos una API Key (--clave, --clave-archivo o --todos)")
