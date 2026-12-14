@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-14T02:02:54",
+  "fecha": "2026-12-14T02:10:52",
   "api": [
     {
       "id": "PI-01",
@@ -38,7 +38,7 @@
       "cu": "CU09",
       "descripcion": "Medición válida se guarda con su marca de tiempo y aparece en el histórico",
       "esperado": "201; el histórico trae 1 punto con ese valor y esa marca",
-      "obtenido": "201; total=1 punto=[{'t': '2026-12-14T05:00:42Z', 'v': 6.2}]",
+      "obtenido": "201; total=1 punto=[{'t': '2026-12-14T05:08:39Z', 'v': 6.2}]",
       "estado": "Aprobado"
     },
     {
@@ -46,7 +46,7 @@
       "cu": "CU09",
       "descripcion": "Sin marca de tiempo, el servidor asigna la hora actual",
       "esperado": "marca dentro de los últimos 30 s",
-      "obtenido": "2026-12-14T05:01:42Z",
+      "obtenido": "2026-12-14T05:09:39Z",
       "estado": "Aprobado"
     },
     {
@@ -262,7 +262,7 @@
       "cu": "CU07",
       "descripcion": "CRUD de sistema y cultivo (crear, leer, editar, desactivar) con validaciones",
       "esperado": "201, 200, nombre editado, 201; cultivo con sistema inexistente 422; fecha mal formada 422; baja lógica (el registro permanece con activo=false)",
-      "obtenido": "201, 200, «Sistema ddcd1f editado», 201; 422; 422; baja=200 activo=False",
+      "obtenido": "201, 200, «Sistema e45c5a editado», 201; 422; 422; baja=200 activo=False",
       "estado": "Aprobado"
     },
     {
@@ -318,7 +318,7 @@
       "cu": "CU13",
       "descripcion": "Respaldo manual: se genera, queda en el historial; solo Administrador",
       "esperado": "201 estado Completo con tamaño > 0; aparece en el listado; Supervisor 403",
-      "obtenido": "201 {'id': 1, 'archivo': 'respaldo_20261214_050129.sqlite', 'tamano': 344064, 'estado': 'Completo'}; en listado=True; sup=403",
+      "obtenido": "201 {'id': 1, 'archivo': 'respaldo_20261214_050926.sqlite', 'tamano': 344064, 'estado': 'Completo'}; en listado=True; sup=403",
       "estado": "Aprobado"
     },
     {
@@ -326,7 +326,7 @@
       "cu": "—",
       "descripcion": "Endpoint de salud (usado por el despliegue)",
       "esperado": "200 con base de datos ok",
-      "obtenido": "200 {'estado': 'ok', 'base_de_datos': 'ok', 'hora': '2026-12-14T05:01:29Z', 'version': '1.3.0', 'elaborado_por': 'Bastián Rojas', 'institucion': 'INACAP · Ingeniería Informática · Proyecto Integrado'}",
+      "obtenido": "200 {'estado': 'ok', 'base_de_datos': 'ok', 'hora': '2026-12-14T05:09:26Z', 'version': '1.3.0', 'elaborado_por': 'Bastián Rojas', 'institucion': 'INACAP · Ingeniería Informática · Proyecto Integrado'}",
       "estado": "Aprobado"
     },
     {
@@ -366,7 +366,7 @@
       "cu": "CU14",
       "descripcion": "Informe de gestión: resumen, variables y alertas del período; solo Admin/Supervisor",
       "esperado": "Supervisor 200 con ≥3 mediciones de pH, ≥1 fuera de rango y ≥1 alerta; Encargado 403; sin token 401; rango invertido 422",
-      "obtenido": "200 mediciones=72 pH n=20 fuera=1 alertas=2; enc=403; sin=401; mal=422",
+      "obtenido": "200 mediciones=67 pH n=19 fuera=1 alertas=2; enc=403; sin=401; mal=422",
       "estado": "Aprobado"
     },
     {
@@ -550,15 +550,7 @@
       "cu": "CU06",
       "descripcion": "Contraseñas y API Keys no se almacenan ni se devuelven en claro",
       "esperado": "la API no devuelve campos hash/clave/key; BD con hash de contraseñas y SHA-256 de la API Key (no la clave)",
-      "obtenido": "campos filtrados=[]; ejemplo hash=scrypt$AK2JEOQ…; hash key len=64",
-      "estado": "Aprobado"
-    },
-    {
-      "id": "PS-09",
-      "cu": "CU09",
-      "descripcion": "Cuerpo de solicitud mayor a 1 MB",
-      "esperado": "413",
-      "obtenido": "413",
+      "obtenido": "campos filtrados=[]; ejemplo hash=scrypt$DPFvVj+…; hash key len=64",
       "estado": "Aprobado"
     },
     {
@@ -727,7 +719,7 @@
       "id": "PM-06",
       "descripcion": "Histórico: gráfico dibujado con estadísticas; el Encargado no ve «Exportar CSV»",
       "esperado": "canvas con píxeles dibujados, 4 tarjetas de estadísticas y sin botón CSV",
-      "obtenido": "píxeles=175179, csv visible=false",
+      "obtenido": "píxeles=175120, csv visible=false",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-06-historico.png"
     },
@@ -743,7 +735,7 @@
       "id": "PM-08",
       "descripcion": "Pérdida de conexión del navegador con la API: aviso claro, sin pantalla en blanco",
       "esperado": "mensaje «Sin conexión con el servidor…» y/o error legible",
-      "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (14-12-26, 2:02:00 a. m.). Reintentando…",
+      "obtenido": "Sin conexión con el servidor. Se muestran los últimos datos recibidos (14-12-26, 2:09:58 a. m.). Reintentando…",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-08-sin-conexion.png"
     },
@@ -775,7 +767,7 @@
       "id": "PM-12",
       "descripcion": "Respaldo manual desde la UI",
       "esperado": "aparece una fila «manual» con estado Completo",
-      "obtenido": " 14-12-26, 2:02:04 a. m.manualrespaldo_20261214_050204.sqlite344064Completo ",
+      "obtenido": " 14-12-26, 2:10:03 a. m.manualrespaldo_20261214_051003.sqlite344064Completo ",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-12-respaldos.png"
     },
@@ -791,7 +783,7 @@
       "id": "PM-15",
       "descripcion": "Informe de gestión visible desde la interfaz (Administrador/Supervisor)",
       "esperado": "aparecen resumen ejecutivo, variables, desempeño por dispositivo y alertas",
-      "obtenido": "Período: 13-12-26, 2:02:06 a. m. a 14-12-26, 2:02:06 a. m. · Generado por Administrador el 14-12-26, 2:02:06 a",
+      "obtenido": "Período: 13-12-26, 2:10:04 a. m. a 14-12-26, 2:10:04 a. m. · Generado por Administrador el 14-12-26, 2:10:05 a",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-15-informe-gestion.png"
     },
@@ -831,7 +823,7 @@
       "id": "PM-20",
       "descripcion": "Incidencia de equipo: el Encargado reporta una falla y el Técnico la toma y la cierra con informe",
       "esperado": "el Técnico ve un menú reducido con avisos; la incidencia pasa de Abierta a Cerrada con su nombre y el informe",
-      "obtenido": "Encargado: FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme d | menú técnico: Estado actual, Alertas, Mapa, Incidencias, Avisos (1), Acerca de | FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme de cierre 14-12-26, 2:02:08 a. ",
+      "obtenido": "Encargado: FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme d | menú técnico: Estado actual, Alertas, Mapa, Incidencias, Avisos (1), Acerca de | FechaTipoDóndeDescripciónEstadoReportada porTécnicoInforme de cierre 14-12-26, 2:10:07 a. ",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-20-incidencia-tecnico.png"
     },
@@ -839,7 +831,7 @@
       "id": "PM-21",
       "descripcion": "Tras dos intentos fallidos el login pide un CAPTCHA y con la respuesta correcta permite entrar",
       "esperado": "aparece la verificación aritmética, el ingreso con la respuesta correcta funciona y el Supervisor ve la vista Bloqueos",
-      "obtenido": "captcha=true «¿Cuánto es 1 + 8?»",
+      "obtenido": "captcha=true «¿Cuánto es 2 + 4?»",
       "estado": "Aprobado",
       "evidencia": "docs/evidencias/pm-21-captcha-login.png"
     },
@@ -861,19 +853,19 @@
     "detalle_errores": [],
     "ingesta": {
       "n": 4000,
-      "media_ms": 43.2,
-      "p50_ms": 9.9,
-      "p95_ms": 194.1,
-      "p99_ms": 294.1,
-      "max_ms": 484.5
+      "media_ms": 43.4,
+      "p50_ms": 8.9,
+      "p95_ms": 200.0,
+      "p99_ms": 310.2,
+      "max_ms": 611.9
     },
     "dashboard": {
       "n": 400,
-      "media_ms": 79.1,
-      "p50_ms": 80.3,
-      "p95_ms": 106.3,
-      "p99_ms": 115.0,
-      "max_ms": 120.1
+      "media_ms": 75.0,
+      "p50_ms": 76.9,
+      "p95_ms": 99.7,
+      "p99_ms": 115.5,
+      "max_ms": 129.9
     },
     "cumple": true
   }

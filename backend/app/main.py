@@ -32,9 +32,9 @@ class CabecerasSeguridad:
             if msg["type"] == "http.response.start":
                 h = list(msg.get("headers", []))
                 h += [(b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
-                      (b"referrer-policy", b"no-referrer"),
+                      (b"referrer-policy", b"strict-origin-when-cross-origin"),  # OpenStreetMap exige un Referer para servir los mosaicos
                       (b"content-security-policy",
-                       b"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; frame-ancestors 'none'")]
+                       b"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; frame-ancestors 'none'")]
                 if config.ENV == "prod":
                     h.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
                 if scope["path"].startswith("/api/"):
