@@ -5,8 +5,10 @@ concatenan valores), lo que evita inyección SQL. En PostgreSQL el marcador se
 traduce a `%s`.
 """
 import os
+import queue
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -287,7 +289,8 @@ def _new_raw():
     if config.IS_PG:
         import psycopg2  # solo se exige cuando se usa PostgreSQL
 
-        return psycopg2.connect(config.DATABASE_URL)
+        return psycopg2.connect(config.DATABASE_URL, connect_timeout=10, keepalives=1, keepalives_idle=30,
+                                keepalives_interval=10, keepalives_count=3)
     path = config.DATABASE_URL.replace("sqlite:///", "", 1)
     raw = sqlite3.connect(path, timeout=15, check_same_thread=False)
     raw.execute("PRAGMA foreign_keys = ON")
@@ -295,18 +298,66 @@ def _new_raw():
     return raw
 
 
+# Pool de conexiones para PostgreSQL: abrir una conexión nueva en cada solicitud (TCP + TLS + autenticación)
+# cuesta varios viajes de ida y vuelta a la base, que en la nube son lentos. DB_POOL_SIZE=0 lo desactiva.
+_POOL = queue.LifoQueue(maxsize=max(1, int(os.getenv("DB_POOL_SIZE", "5"))))
+_POOL_ACTIVO = config.IS_PG and int(os.getenv("DB_POOL_SIZE", "5")) > 0
+_OCIOSA_MAX_S = 60   # una conexión ociosa más tiempo que esto se verifica antes de reutilizarla
+
+
+def _tomar():
+    while True:
+        try:
+            raw, desde = _POOL.get_nowait()
+        except queue.Empty:
+            return _new_raw()
+        if raw.closed:
+            continue
+        if time.time() - desde > _OCIOSA_MAX_S:
+            try:
+                cur = raw.cursor()
+                cur.execute("SELECT 1")
+                cur.close()
+                raw.rollback()
+            except Exception:
+                try:
+                    raw.close()
+                except Exception:
+                    pass
+                continue
+        return raw
+
+
+def _devolver(raw):
+    try:
+        if raw.closed:
+            return
+        _POOL.put_nowait((raw, time.time()))
+    except queue.Full:
+        raw.close()
+
+
 @contextmanager
 def connect():
     """Una transacción por bloque `with`: commit al salir, rollback si hay error."""
-    conn = _Conn(_new_raw())
+    conn = _Conn(_tomar() if _POOL_ACTIVO else _new_raw())
+    sana = False
     try:
         yield conn
         conn.raw.commit()
+        sana = True
     except Exception:
-        conn.raw.rollback()
+        try:
+            conn.raw.rollback()
+            sana = True
+        except Exception:
+            pass   # conexión rota: no vuelve al pool
         raise
     finally:
-        conn.raw.close()
+        if _POOL_ACTIVO and sana:
+            _devolver(conn.raw)
+        else:
+            conn.raw.close()
 
 
 def db_path_sqlite() -> str:
